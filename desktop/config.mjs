@@ -9,6 +9,7 @@ import { join } from 'node:path'
  */
 const DEFAULTS = {
   HOST: '0.0.0.0',
+  // 首选端口；被其他程序占用时桌面端会自动往后找空闲端口
   PORT: '8787',
   MAGPIE_BASE_URL: 'http://127.0.0.1:3425',
   MAGPIE_IMAGE_MODEL: 'codex/gpt-image-2',

@@ -140,7 +140,7 @@ try {
   assert.equal(catalog.total, 592)
   assert.equal(catalog.categories, 56)
   assert.equal(catalog.presets, 14)
-  assert.equal(catalog.references, 272)
+  assert.equal(catalog.references, 355)
   assert.equal(catalog.title, '画境 · 捏脸')
   assert.equal(catalog.back, '/batch.html')
   assert.ok(catalog.userId)
@@ -289,6 +289,10 @@ try {
     ['eye_spacing', 3, 'eye_spacing_wide'],
     ['eye_position', 2, 'eye_position_high'],
     ['brow_eye', 5, 'brow_eye_defined'],
+    ['iris', 16, 'iris_hazel'],
+    ['lash', 8, 'lash_fan'],
+    ['undereye', 7, 'undereye_subtle'],
+    ['gaze', 12, 'gaze_focused'],
   ]) {
     await evalJs(`document.querySelector('#nav [data-cat="${category}"]').click(); true`)
     await waitForPage(() => evalJs(`Boolean(document.querySelector('.card[data-id="${sampleId}"]'))`))
@@ -307,6 +311,42 @@ try {
   await evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 300))))`)
   const eyelidShot = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(ROOT, 'release', 'face-tests', 'eye-lid-references-app.png'), Buffer.from(eyelidShot.data, 'base64'))
+
+  await evalJs(`document.querySelector('#nav [data-cat="iris"]').click(); true`)
+  await waitForPage(() => evalJs(`(() => {
+    const images = [...document.querySelectorAll('#cards .card .thumb img')]
+    return images.length === 16 && images.every(image => image.complete && image.naturalWidth > 0)
+  })()`), 15_000)
+  const irisReference = await evalJs(`document.querySelector('.card[data-id="iris_hazel"] .thumb img')?.getAttribute('src')`)
+  assert.match(irisReference, /^\/face-assets\/references\/eyes\/iris\/iris_hazel\.webp$/)
+  await evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 300))))`)
+  const irisShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(ROOT, 'release', 'face-tests', 'eye-iris-references-app.png'), Buffer.from(irisShot.data, 'base64'))
+
+  await evalJs(`document.querySelector('[data-group-head="face"]')?.click(); true`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('#nav [data-cat="brow"]'))`))
+  for (const [category, count, sampleId] of [
+    ['brow', 10, 'brow_natural'],
+    ['nose', 15, 'nose_straight'],
+    ['lip', 15, 'lip_balanced'],
+  ]) {
+    await evalJs(`document.querySelector('#nav [data-cat="${category}"]').click(); true`)
+    await waitForPage(() => evalJs(`Boolean(document.querySelector('.card[data-id="${sampleId}"]'))`))
+    await waitForPage(() => evalJs(`(() => {
+      const images = [...document.querySelectorAll('#cards .card .thumb img')]
+      return images.length === ${count} && images.every(image => image.complete && image.naturalWidth > 0)
+    })()`), 15_000)
+  }
+  await evalJs(`document.querySelector('#nav [data-cat="brow"]').click(); true`)
+  await waitForPage(() => evalJs(`(() => {
+    const images = [...document.querySelectorAll('#cards .card .thumb img')]
+    return images.length === 10 && images.every(image => image.complete && image.naturalWidth > 0)
+  })()`), 15_000)
+  const browReference = await evalJs(`document.querySelector('.card[data-id="brow_natural"] .thumb img')?.getAttribute('src')`)
+  assert.match(browReference, /^\/face-assets\/references\/face\/brow\/brow_natural\.webp$/)
+  await evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 300))))`)
+  const browShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(ROOT, 'release', 'face-tests', 'face-brow-references-app.png'), Buffer.from(browShot.data, 'base64'))
 
   await evalJs(`document.querySelector('[data-group-head="hair"]').click(); true`)
   await waitForPage(() => evalJs(`Boolean(document.querySelector('#nav [data-cat="bangs"]'))`))
@@ -496,8 +536,8 @@ try {
   await cdp('Page.navigate', { url: `${base}/face.html` })
   await waitForPage(() => evalJs(`Boolean(window.__faceStudio)`), 20_000)
   await evalJs(`(() => {
-    document.querySelector('[data-group-head="eyes"]')?.click()
-    document.querySelector('#nav [data-cat="iris"]')?.click()
+    document.querySelector('[data-group-head="face"]')?.click()
+    document.querySelector('#nav [data-cat="forehead"]')?.click()
     return true
   })()`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card.no-ref').length >= 3`))
@@ -514,10 +554,9 @@ try {
   }).filter(item => item.overflow > 1))()`)
   assert.deepEqual(noRefOverflow, [])
 
-  await evalJs(`(() => {
-    document.querySelector('#nav [data-cat="eye_shape"]')?.click()
-    return true
-  })()`)
+  await evalJs(`document.querySelector('[data-group-head="eyes"]')?.click(); true`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('#nav [data-cat="eye_shape"]'))`))
+  await evalJs(`document.querySelector('#nav [data-cat="eye_shape"]')?.click(); true`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card:not(.no-ref)').length >= 16`))
   const imageRatios = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-open):not(.no-ref)')].map(card => {
     const rect = card.getBoundingClientRect()
@@ -551,8 +590,8 @@ try {
   const shotDir = join(ROOT, 'release', 'face-tests')
   await mkdir(shotDir, { recursive: true })
   await evalJs(`(() => {
-    document.querySelector('[data-group-head="eyes"]')?.click()
-    document.querySelector('#nav [data-cat="iris"]')?.click()
+    document.querySelector('[data-group-head="face"]')?.click()
+    document.querySelector('#nav [data-cat="forehead"]')?.click()
     return true
   })()`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card.no-ref').length >= 3`))
@@ -1140,7 +1179,7 @@ try {
   const shot = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(shotDir, 'face-page-mobile.png'), Buffer.from(shot.data, 'base64'))
 
-  console.log('✓ 捏脸页：服务端目录 592 条特征 / 56 维度 / 14 预设 / 272 张内置图')
+  console.log('✓ 捏脸页：服务端目录 592 条特征 / 56 维度 / 14 预设 / 355 张内置图')
   console.log('✓ 预设与提示词：载入清冷古典美人后实时生成完整提示词')
   console.log('✓ 提示词只读：完整提示词和负向词都无法用键盘增删改')
   console.log('✓ 服务端资产：参考图从 /face-assets/ 正常加载')

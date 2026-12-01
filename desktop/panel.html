@@ -3465,6 +3465,7 @@
     running: false,
     pid: 0,
     port: 0,
+    portNote: '',
     uptimeMs: 0,
     /** 由 uptimeMs 反推的服务启动时刻；状态每两秒推一次，秒表靠它每一秒自走一格 */
     startedAtMs: 0,
@@ -3725,6 +3726,7 @@
     state.running = Boolean(next.running)
     state.pid = Number(next.pid) || 0
     state.port = Number(next.port) || 0
+    state.portNote = typeof next.portNote === 'string' ? next.portNote : ''
     state.uptimeMs = Number(next.uptimeMs) || 0
     state.lanUrl = typeof next.lanUrl === 'string' ? next.lanUrl : ''
     state.lanUrls = Array.isArray(next.lanUrls) ? next.lanUrls.filter(url => typeof url === 'string') : []
@@ -3758,14 +3760,12 @@
     // 悬停能看到全部候选地址：多网卡时同事可能拿到不对的那一个
     dom.clientUrl.title = state.lanUrls.join('\n')
     const extraUrls = state.lanUrls.length > 1 ? ` · 另有 ${state.lanUrls.length - 1} 个备用地址` : ''
-    setText(
-      dom.urlLabel,
-      url
-        ? (state.lanPinned
-          ? `固定局域网地址：所有设备都用这一个链接${extraUrls}`
-          : (state.lanUrl ? `局域网地址：同一网段的设备都能用${extraUrls}` : '本机地址：只有这台电脑能用'))
-        : '还没有可用的地址',
-    )
+    const urlLabel = url
+      ? (state.lanPinned
+        ? `固定局域网地址：所有设备都用这一个链接${extraUrls}`
+        : (state.lanUrl ? `局域网地址：同一网段的设备都能用${extraUrls}` : '本机地址：只有这台电脑能用'))
+      : '还没有可用的地址'
+    setText(dom.urlLabel, state.portNote ? `${urlLabel} · ${state.portNote}` : urlLabel)
     renderLanPin()
     dom.setupHint.hidden = !state.needsSetup
     setText(dom.appVersion, state.version ? `画境 v${state.version}` : '画境')

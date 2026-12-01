@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { app } from 'electron'
+import { findFreePort, normalizePort } from './port.mjs'
 
 /**
  * 主服务（server/dist/main.js）的生命周期归桌面端所有。
@@ -13,8 +14,10 @@ import { app } from 'electron'
 let paths = null
 let settings = {}
 let port = 8787
+let portFallbackFrom = 0
 let origin = 'http://127.0.0.1:8787'
 let writeLog = () => {}
+let notifyPortChange = () => {}
 
 let child = null
 let running = false
@@ -31,9 +34,11 @@ const STOP_TIMEOUT_MS = 4000
 
 export function initServer(options) {
   if (typeof options?.log === 'function') writeLog = options.log
+  if (typeof options?.onPortChange === 'function') notifyPortChange = options.onPortChange
   paths = { root: options.root, data: options.data, logDir: options.logDir }
   settings = options.config || {}
-  port = Number(settings.PORT) || 8787
+  port = normalizePort(settings.PORT, 8787)
+  portFallbackFrom = 0
   origin = `http://127.0.0.1:${port}`
 }
 
@@ -44,6 +49,41 @@ function serverEntry() {
 /** 与 config.env 的 PORT 保持一致：换个端口时更新检查、健康探活不能还指着 8787 */
 export function serverOrigin() {
   return origin
+}
+
+/** 当前实际监听的端口；自动避让后会与 config.env 的首选端口不同 */
+export function serverPort() {
+  return port
+}
+
+function listenHost() {
+  const host = String(settings.HOST ?? '').trim()
+  return host || '0.0.0.0'
+}
+
+function applyPort(nextPort, previousPort = 0) {
+  port = normalizePort(nextPort, port)
+  origin = `http://127.0.0.1:${port}`
+  portFallbackFrom = previousPort ? normalizePort(previousPort, 0) || 0 : 0
+  notifyPortChange({ port, previous: previousPort || 0 })
+}
+
+/** 当前端口被占时，换到后面第一个空闲端口；换不了就给出能直接照做的中文错误 */
+async function switchToFreePort(previous, fallbackAttempts) {
+  if (fallbackAttempts <= 0) {
+    throw new Error(`端口 ${previous} 已被其他程序占用，自动换了几个端口也没能启动，请先关掉占用端口的程序`)
+  }
+
+  let next
+  try {
+    next = await findFreePort(previous, { host: listenHost(), attempts: 20, skipPreferred: true })
+  } catch (error) {
+    throw new Error(`端口 ${previous} 已被其他程序占用，${error.message}，请先关掉占用端口的程序`)
+  }
+
+  applyPort(next, previous)
+  writeLog(`端口 ${previous} 已被其他程序占用，自动改用 ${next}`)
+  return next
 }
 
 /**
@@ -66,6 +106,7 @@ function serverEnv() {
     SHUTDOWN_TOKEN,
     DESKTOP_TOKEN,
     ...settings,
+    // 自动避让后的实际端口必须覆盖 config.env 里的首选值
     PORT: String(port),
   }
 }
@@ -120,15 +161,15 @@ export async function waitForServer(timeoutMs = 0) {
 }
 
 export function serverState() {
-  return { running, pid: child?.pid ?? null, startedAt, adopted }
+  return { running, pid: child?.pid ?? null, startedAt, adopted, port, fallbackFrom: portFallbackFrom }
 }
 
 /**
  * 探测 → 接管或拉起。
  * 已经在跑（比如上次异常退出留下的服务）就直接复用，服务里的数据不会丢；
- * 端口被别的程序占着则抛中文错误，交给主进程弹窗，别让用户对着空窗口猜。
+ * 端口被别的程序占着则自动顺延到空闲端口，控制台和局域网链接跟着新端口走。
  */
-export async function startServer({ timeoutMs = START_TIMEOUT_MS } = {}) {
+export async function startServer({ timeoutMs = START_TIMEOUT_MS, fallbackAttempts = 3 } = {}) {
   if (!paths) throw new Error('server 模块尚未初始化')
 
   if (child && (await portOpen())) {
@@ -155,7 +196,8 @@ export async function startServer({ timeoutMs = START_TIMEOUT_MS } = {}) {
   }
 
   if (probe === 'other') {
-    throw new Error(`端口 ${port} 已被其他程序占用，请先关掉它再启动画境`)
+    await switchToFreePort(port, fallbackAttempts)
+    return startServer({ timeoutMs, fallbackAttempts: fallbackAttempts - 1 })
   }
 
   const entry = serverEntry()
@@ -191,6 +233,12 @@ export async function startServer({ timeoutMs = START_TIMEOUT_MS } = {}) {
 
   if (!(await waitForServer(timeoutMs))) {
     try { proc.kill() } catch {}
+    await delay(300)
+    // 探测和真正绑定之间有小概率被别的程序抢走：换个端口再试，别直接让用户看到失败
+    if (fallbackAttempts > 0 && (await probeApp()) === 'other') {
+      await switchToFreePort(port, fallbackAttempts)
+      return startServer({ timeoutMs, fallbackAttempts: fallbackAttempts - 1 })
+    }
     throw new Error(`主服务没有在 ${Math.round(timeoutMs / 1000)} 秒内就绪，端口 ${port} 可能被占用或被防火墙拦截`)
   }
 

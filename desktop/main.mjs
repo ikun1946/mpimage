@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import multicastdns from 'multicast-dns'
 import { appRoot, dataRoot } from './paths.mjs'
 import { loadConfig, saveConfig } from './config.mjs'
+import { normalizePort } from './port.mjs'
 import { desktopToken, initServer, restartServer, serverState, startServer, stopServer, waitForServer } from './server.mjs'
 import { checkForUpdate, downloadInstaller, findReadyInstaller, launchInstaller } from './updater.mjs'
 import { runHousekeeping } from './housekeeping.mjs'
@@ -27,10 +28,11 @@ for (const dir of [DATA, LOG_DIR, join(DATA, 'generated'), join(DATA, 'styles'),
 }
 
 const config = loadConfig(DATA)
-const SERVER_PORT = Number(config.PORT) || 8787
-const SERVER_ORIGIN = `http://127.0.0.1:${SERVER_PORT}`
-const CLIENT_URL = `${SERVER_ORIGIN}/batch.html`
-const CLIENT_LOGIN_URL = `${SERVER_ORIGIN}/login.html`
+let SERVER_PORT = normalizePort(config.PORT, 8787)
+let SERVER_ORIGIN = `http://127.0.0.1:${SERVER_PORT}`
+let CLIENT_URL = `${SERVER_ORIGIN}/batch.html`
+let CLIENT_LOGIN_URL = `${SERVER_ORIGIN}/login.html`
+let portFallbackFrom = 0
 
 let mainWindow = null
 let tray = null
@@ -48,7 +50,37 @@ function log(message) {
 // 版本变化后的第一次启动：清掉上一版安装包、下载缓存与 Chromium 缓存
 runHousekeeping(DATA, log)
 
-initServer({ root: ROOT, data: DATA, logDir: LOG_DIR, config, log })
+function applyServerPort(nextPort, previousPort = 0) {
+  const port = normalizePort(nextPort, 0)
+  if (!port) return
+  SERVER_PORT = port
+  SERVER_ORIGIN = `http://127.0.0.1:${SERVER_PORT}`
+  CLIENT_URL = `${SERVER_ORIGIN}/batch.html`
+  CLIENT_LOGIN_URL = `${SERVER_ORIGIN}/login.html`
+  portFallbackFrom = Number(previousPort) || 0
+}
+
+initServer({
+  root: ROOT,
+  data: DATA,
+  logDir: LOG_DIR,
+  config,
+  log,
+  onPortChange: ({ port, previous }) => {
+    applyServerPort(port, previous)
+    log(`端口 ${previous} 被占用，已自动改用 ${port}`)
+
+    // 固定地址如果写死了旧端口，顺手去掉端口，避免控制台给出一条指向旧端口的链接
+    const pinned = normalizeLanHost(config.LAN_HOST)
+    const parts = pinned ? splitLanHost(pinned) : null
+    if (parts && parts.port === Number(previous)) {
+      config.LAN_HOST = parts.host
+      try { saveConfig(DATA, config) } catch (error) {
+        log(`固定地址端口清理失败：${error.message}`)
+      }
+    }
+  },
+})
 
 function iconPath() {
   const file = join(app.getAppPath(), 'build', 'icon.png')
@@ -296,6 +328,7 @@ async function pushPanelState(force = false) {
       running: alive,
       pid: state.pid ?? null,
       port: SERVER_PORT,
+      portNote: portFallbackFrom ? `端口 ${portFallbackFrom} 被占用，已自动改用 ${SERVER_PORT}` : '',
       uptimeMs: alive && Number.isFinite(startedAtMs) ? Math.max(Date.now() - startedAtMs, 0) : 0,
       lanUrl: lanAddress(),
       lanUrls: lanAddresses(),
@@ -925,7 +958,8 @@ function pinnedLanUrl() {
   const text = normalizeLanHost(config.LAN_HOST)
   if (!text) return ''
   const parts = splitLanHost(text)
-  return parts ? `http://${parts.host}:${parts.port}/batch.html` : ''
+  // 端口以实际监听为准：自动避让后固定地址不能还指着旧端口
+  return parts ? `http://${parts.host}:${SERVER_PORT}/batch.html` : ''
 }
 
 /** 固定地址排在第一位；没固定时就是自动挑出来的网卡地址 */
@@ -1523,6 +1557,14 @@ async function bootstrap() {
   ensureMdns()
   createTray()
   refreshMenus()
+
+  if (portFallbackFrom) {
+    tray?.displayBalloon({
+      title: '画境已自动更换端口',
+      content: `端口 ${portFallbackFrom} 被占用，已改用 ${SERVER_PORT}。控制台和局域网链接已同步更新。`,
+      iconType: 'warning',
+    })
+  }
 
   if (needsSetup) {
     log('账号库为空：在登录页走初始化向导')
