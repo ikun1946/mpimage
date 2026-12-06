@@ -29,17 +29,28 @@ try {
   await store.init()
 
   const initial = store.getMeta()
-  assert.equal(initial.total, 592)
+  assert.equal(initial.total, 595)
   assert.equal(initial.categories, 56)
   assert.equal(initial.presets, 14)
-  assert.equal(initial.references, 355)
-  assert.equal(store.getPublic().total, 592)
+  assert.equal(initial.references, 358)
+  assert.equal(store.getPublic().total, 595)
   assert.equal(store.getAdmin().schemaVersion, 2)
   assert.equal(store.getAdmin().version, '1.1')
   assert.equal(
     store.getAdmin().categories.find(category => category.key === 'face_shape').items
       .filter(item => store.getAdmin().references[item.id]).length,
-    13,
+    16,
+  )
+  const faceShapeItemIds = store.getAdmin().categories
+    .find(category => category.key === 'face_shape').items
+    .map(item => item.id)
+  for (const id of ['face_melon_seed', 'face_round_square', 'face_short_square']) {
+    assert.ok(faceShapeItemIds.includes(id), `整体脸型应包含 ${id}`)
+  }
+  assert.equal(
+    store.getAdmin().categories.find(category => category.key === 'face_shape').items
+      .find(item => item.id === 'face_oblong').name_zh,
+    '窄长直线脸',
   )
   assert.equal(
     store.getAdmin().groups.find(group => group.key === 'hair').categories.length,
@@ -57,7 +68,7 @@ try {
     .flatMap(category => category.items)
     .flatMap(item => item.gender_affinity)
     .reduce((counts, label) => ({ ...counts, [label]: (counts[label] || 0) + 1 }), {})
-  assert.deepEqual(genderCounts, { neutral: 422, female: 132, male: 38 })
+  assert.deepEqual(genderCounts, { neutral: 423, female: 133, male: 39 })
 
   firstCategory.visible = false
   hiddenCard.visible = false
@@ -75,7 +86,7 @@ try {
     false,
     '隐藏卡片不应出现在客户端目录',
   )
-  assert.ok(hiddenSnapshot.total < 592)
+  assert.ok(hiddenSnapshot.total < 595)
 
   const backupDir = join(dataDir, 'face-card-backups')
   assert.equal(existsSync(backupDir), true, '保存后应生成备份目录')
@@ -83,7 +94,7 @@ try {
 
   const restored = await store.restoreLast()
   assert.ok(restored.revision > saved.revision)
-  assert.equal(store.getPublic().total, 592, '恢复上一版后应重新看到全部卡片')
+  assert.equal(store.getPublic().total, 595, '恢复上一版后应重新看到全部卡片')
 
   const invalid = store.getAdmin()
   invalid.references[invalid.categories[0].items[0].id] = 'https://example.com/not-allowed.png'
@@ -142,14 +153,14 @@ try {
   assert.equal(migrated.schemaVersion, 2)
   assert.equal(migrated.revision, 8)
   assert.equal(migrated.version, '1.1')
-  assert.equal(migrated.total, 592)
+  assert.equal(migrated.total, 595)
   assert.equal(migrated.categories.length, 56)
   assert.deepEqual(migratedItems.find(item => item.id === 'face_oval').gender_affinity, ['female'])
   assert.deepEqual(migratedItems.find(item => item.id === 'face_square').gender_affinity, ['male'])
   assert.equal(migratedItems.find(item => item.id === 'face_square').name_zh, '管理员改过的方脸')
   assert.equal(migratedItems.find(item => item.id === 'face_square').visible, false)
   assert.ok(migratedItems.find(item => item.id === 'hair_male_fade'))
-  assert.equal(Object.keys(migrated.references).length, 355)
+  assert.equal(Object.keys(migrated.references).length, 358)
   assert.match(
     migrated.references.face_oval,
     /\/face-assets\/references\/face\/face_shape\/face_oval\.webp$/,
@@ -158,10 +169,10 @@ try {
   assert.ok(migrated.conflict_rules.some(rule => rule.left === 'hair_male_buzz_cut'))
 
   const reset = await store.reset()
-  assert.equal(store.getPublic().total, 592)
+  assert.equal(store.getPublic().total, 595)
   assert.ok(reset.revision > restored.revision)
 
-  console.log('✓ 种子目录：592 张卡片 / 56 个维度 / 14 套预设 / 355 张参考图')
+  console.log('✓ 种子目录：595 张卡片 / 56 个维度 / 14 套预设 / 358 张参考图')
   console.log('✓ 发型扩展：10 个新分类、108 张新卡片，ID 和分类计数正确')
   console.log('✓ 公共服务目录会过滤隐藏维度和隐藏卡片')
   console.log('✓ 保存会生成备份，并可恢复上一版')

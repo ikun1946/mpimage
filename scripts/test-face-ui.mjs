@@ -137,10 +137,10 @@ try {
     back: document.querySelector('.back-link')?.getAttribute('href'),
     userId: window.__FACE_USER_ID__,
   })`)
-  assert.equal(catalog.total, 592)
+  assert.equal(catalog.total, 595)
   assert.equal(catalog.categories, 56)
   assert.equal(catalog.presets, 14)
-  assert.equal(catalog.references, 355)
+  assert.equal(catalog.references, 358)
   assert.equal(catalog.title, '画境 · 捏脸')
   assert.equal(catalog.back, '/batch.html')
   assert.ok(catalog.userId)
@@ -149,8 +149,14 @@ try {
   assert.match(faceShapeReference, /^\/face-assets\/references\/face\/face_shape\/face_oval\.webp$/)
   await waitForPage(() => evalJs(`(() => {
     const images = [...document.querySelectorAll('#cards .card .thumb img')]
-    return images.length === 13 && images.every(image => image.complete && image.naturalWidth > 0)
+    return images.length === 16 && images.every(image => image.complete && image.naturalWidth > 0)
   })()`), 15_000)
+  const melonSeedReference = await evalJs(`document.querySelector('.card[data-id="face_melon_seed"] .thumb img')?.getAttribute('src')`)
+  assert.match(melonSeedReference, /^\/face-assets\/references\/face\/face_shape\/face_melon_seed\.webp$/)
+  const extraShapeReferences = await evalJs(`['face_round_square','face_short_square'].map(id => document.querySelector('.card[data-id="' + id + '"] .thumb img')?.getAttribute('src'))`)
+  for (const src of extraShapeReferences) {
+    assert.match(src, /^\/face-assets\/references\/face\/face_shape\/face_(round_square|short_square)\.webp$/)
+  }
   await evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 350))))`)
   await mkdir(join(ROOT, 'release', 'face-tests'), { recursive: true })
   const faceShapeShot = await cdp('Page.captureScreenshot', { format: 'png' })
@@ -1179,11 +1185,11 @@ try {
   const shot = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(shotDir, 'face-page-mobile.png'), Buffer.from(shot.data, 'base64'))
 
-  console.log('✓ 捏脸页：服务端目录 592 条特征 / 56 维度 / 14 预设 / 355 张内置图')
+  console.log('✓ 捏脸页：服务端目录 595 条特征 / 56 维度 / 14 预设 / 358 张内置图')
   console.log('✓ 预设与提示词：载入清冷古典美人后实时生成完整提示词')
   console.log('✓ 提示词只读：完整提示词和负向词都无法用键盘增删改')
   console.log('✓ 服务端资产：参考图从 /face-assets/ 正常加载')
-  console.log('✓ 脸型矢量图：13 张轮廓图随目录提供并在卡片中正常显示')
+  console.log('✓ 脸型矢量图：16 张轮廓图随目录提供并在卡片中正常显示')
   console.log('✓ 账号隔离：本地状态键包含当前 userId')
   console.log('✓ 服务端修改：改名后客户端重新加载可见，恢复默认后还原')
   console.log('✓ 卡片比例：同类卡片宽高比一致，详情展开时才变高')

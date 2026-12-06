@@ -172,7 +172,7 @@ try {
     editor: Boolean(document.querySelector('[data-card-field="name_zh"]')),
   })`)
   assert.equal(initial.revision, 'r1')
-  assert.match(initial.meta, /56 维度 · 592 卡片 · 14 预设/)
+  assert.match(initial.meta, /56 维度 · 595 卡片 · 14 预设/)
   assert.ok(initial.categories > 0)
   assert.ok(initial.cards > 0)
   assert.equal(initial.editor, true)
@@ -214,7 +214,7 @@ try {
     }
   })()`)
   assert.equal(save.revision, 1)
-  assert.equal(save.total, 593)
+  assert.equal(save.total, 596)
   assert.equal(save.found, true)
   assert.deepEqual(save.gender, ['male'])
   assert.equal(save.revisionAfter, 2)
@@ -288,8 +288,8 @@ try {
     assert.ok(actions.includes(label), `缺少按钮：${label}`)
   }
 
-  console.log('✓ 桌面编辑器：三栏布局、56 维度和 592 张卡片正常载入')
-  console.log('✓ 新增卡片：改名后标记未保存，PUT 携带 baseRevision 且总数变为 593')
+  console.log('✓ 桌面编辑器：三栏布局、56 维度和 595 张卡片正常载入')
+  console.log('✓ 新增卡片：改名后标记未保存，PUT 携带 baseRevision 且总数变为 596')
   console.log('✓ 性别适配：新增卡片可在桌面编辑器里标注为男性、女性或中性')
   console.log('✓ 预设方案：14 套预设可编辑，卡片勾选会同步修改目录')
   console.log('✓ 高级 JSON：格式化与应用正常，不产生脚本异常')

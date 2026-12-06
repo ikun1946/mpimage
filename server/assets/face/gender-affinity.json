@@ -6,7 +6,10 @@
   "items": {
     "face_round": ["female"],
     "face_short_wide": ["female"],
+    "face_melon_seed": ["female"],
     "face_square": ["male"],
+    "face_short_square": ["male"],
+    "face_round_square": ["neutral"],
     "face_rectangular": ["male"],
     "face_heart": ["female"],
     "face_pear": ["male"],

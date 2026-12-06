@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成 13 张整体脸型矢量参考图。
+ * 生成 16 张整体脸型矢量参考图。
  *
  * SVG 是可维护的源稿，PNG 是客户端实际读取的参考图。
  * 运行：node scripts/build-face-shape-vectors.mjs
@@ -18,18 +18,21 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
 
 const shapes = [
   { id: 'face_oval', forehead: 355, cheekbone: 365, jaw: 280, chin: 120, length: 1.00, chinRound: 36 },
-  { id: 'face_narrow_oval', forehead: 300, cheekbone: 315, jaw: 240, chin: 100, length: 1.03, chinRound: 34 },
+  { id: 'face_narrow_oval', forehead: 300, cheekbone: 318, jaw: 238, chin: 98, length: 1.09, chinRound: 30 },
   { id: 'face_long_oval', forehead: 330, cheekbone: 345, jaw: 260, chin: 110, length: 1.12, chinRound: 34 },
   { id: 'face_round', forehead: 340, cheekbone: 390, jaw: 310, chin: 145, length: 0.90, chinRound: 55 },
   { id: 'face_short_wide', forehead: 375, cheekbone: 415, jaw: 325, chin: 155, length: 0.86, chinRound: 48 },
+  { id: 'face_round_square', forehead: 378, cheekbone: 404, jaw: 344, chin: 150, length: 0.95, chinRound: 40 },
   { id: 'face_square', forehead: 380, cheekbone: 385, jaw: 345, chin: 150, length: 0.98, chinRound: 16 },
+  { id: 'face_short_square', forehead: 384, cheekbone: 390, jaw: 376, chin: 172, length: 0.86, chinRound: 8 },
   { id: 'face_rectangular', forehead: 355, cheekbone: 365, jaw: 330, chin: 140, length: 1.12, chinRound: 22 },
   { id: 'face_heart', forehead: 410, cheekbone: 380, jaw: 250, chin: 75, length: 1.02, chinRound: 6 },
+  { id: 'face_melon_seed', forehead: 355, cheekbone: 360, jaw: 228, chin: 70, length: 1.08, chinRound: 10 },
   { id: 'face_inverted_triangle', forehead: 420, cheekbone: 365, jaw: 235, chin: 65, length: 1.02, chinRound: 4 },
   { id: 'face_diamond', forehead: 300, cheekbone: 430, jaw: 240, chin: 75, length: 1.02, chinRound: 6 },
   { id: 'face_pear', forehead: 295, cheekbone: 340, jaw: 400, chin: 170, length: 0.98, chinRound: 40 },
   { id: 'face_trapezoid', forehead: 285, cheekbone: 340, jaw: 410, chin: 180, length: 1.00, chinRound: 35 },
-  { id: 'face_oblong', forehead: 310, cheekbone: 325, jaw: 250, chin: 100, length: 1.16, chinRound: 26 },
+  { id: 'face_oblong', forehead: 300, cheekbone: 310, jaw: 288, chin: 112, length: 1.14, chinRound: 10 },
 ]
 
 const rawCatalog = JSON.parse(readFileSync(join(root, 'server', 'assets', 'face', 'catalog-seed.json'), 'utf8'))
@@ -143,7 +146,7 @@ function svgFor(shape) {
 
   <g>
     <rect x="900" y="118" width="248" height="330" rx="30" fill="#FBF8F1" fill-opacity="0.78" stroke="#C8BA9F" stroke-width="3" stroke-dasharray="9 10"/>
-    <g transform="translate(925 140) scale(0.185 0.255) translate(${-g.centerX} ${-g.top})">
+    <g transform="translate(1024 140) scale(0.185 0.255) translate(${-g.centerX} ${-g.top})">
       <path d="${insetPath(shape)}" fill="#E9D9C5" stroke="#4B4841" stroke-width="18" stroke-linejoin="round"/>
       <path d="M ${g.centerX} ${g.foreheadY - 60} L ${g.centerX} ${g.chinY + 20}" stroke="#9B8A75" stroke-width="10" stroke-dasharray="20 26" opacity="0.38"/>
       <ellipse cx="${g.centerX - shape.cheekbone}" cy="${g.cheekY}" rx="18" ry="18" fill="#6F806B"/>

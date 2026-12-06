@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
   "revision": 0,
-  "updatedAt": "2026-11-27T01:46:48.835Z",
+  "updatedAt": "2026-12-06T06:00:56.560Z",
   "version": "1.1",
   "generated_from": "AI角色面部设计工作台_需求说明与四大数据库_V1.0.md + AI角色面部设计工作台_发型数据库扩展包_V1.1.md",
-  "total": 592,
+  "total": 595,
   "groups": [
     {
       "key": "face",
@@ -112,7 +112,7 @@
       "prompt_slot": "face_shape",
       "reference_frame": "face",
       "accent": "outline",
-      "count": 13,
+      "count": 16,
       "items": [
         {
           "id": "face_oval",
@@ -155,15 +155,18 @@
         {
           "id": "face_narrow_oval",
           "category": "face_shape",
-          "name_zh": "窄鹅蛋脸",
-          "name_en": "Narrow Oval Face",
-          "definition": "整体横向较窄，纵向比例适中",
+          "name_zh": "窄长鹅蛋脸",
+          "name_en": "Narrow Long Oval Face",
+          "definition": "脸长明显大于脸宽，颧部较窄，面中略长，下颌自耳下到下巴呈平缓长弧，下巴细而圆钝",
           "visual_features": [
-            "整体横向较窄",
-            "纵向比例适中"
+            "脸长大于脸宽",
+            "颧部较窄",
+            "面中略长",
+            "下颌平缓长弧",
+            "下巴细而圆钝"
           ],
-          "prompt_zh": "窄鹅蛋脸，面部宽度收敛，纵向比例协调，下颌自然内收",
-          "prompt_en": "A narrow oval face with restrained width, balanced vertical proportions and a gently tucked jaw.",
+          "prompt_zh": "窄长鹅蛋脸，脸长明显大于脸宽，颧部较窄，面中略长，下颌自耳下到下巴呈平缓长弧，下巴细而圆钝，脸颊不凹陷",
+          "prompt_en": "A narrow long oval face, clearly longer than it is wide, with restrained cheekbones, a slightly elongated mid-face, a long gentle jaw curve and a small rounded chin without hollow cheeks.",
           "mood_tags": [
             "清冷",
             "精致"
@@ -176,8 +179,10 @@
             "bone_strong"
           ],
           "aliases": [
+            "窄鹅蛋脸",
             "小鹅蛋脸",
-            "窄长鹅蛋"
+            "窄长鹅蛋",
+            "窄长椭圆"
           ],
           "reference_image": "",
           "reference_status": "ready",
@@ -289,6 +294,43 @@
           "visible": true
         },
         {
+          "id": "face_round_square",
+          "category": "face_shape",
+          "name_zh": "方圆脸",
+          "name_en": "Round-Square Face",
+          "definition": "额头与下颌宽度接近，脸颊饱满，耳下可见下颌角但转折圆钝，下巴宽短，正面像圆角方形",
+          "visual_features": [
+            "额头与下颌同宽",
+            "脸颊饱满",
+            "下颌角圆钝",
+            "下巴宽短"
+          ],
+          "prompt_zh": "方圆脸，额头与下颌宽度接近，脸颊饱满，耳下能看出下颌角但转折圆钝，下巴宽短，正面轮廓像圆角方形",
+          "prompt_en": "A round-square face with forehead and jaw of similar width, full cheeks, a visible but softly rounded jaw angle and a wide short chin, reading as a rounded square from the front.",
+          "mood_tags": [
+            "大气",
+            "亲和"
+          ],
+          "select_mode": "single",
+          "max_select": 1,
+          "strength_supported": false,
+          "compatibility": [],
+          "conflicts": [],
+          "aliases": [
+            "圆方脸",
+            "方圆脸型"
+          ],
+          "reference_image": "",
+          "reference_status": "ready",
+          "sort_order": 55,
+          "is_custom": false,
+          "source_section": "A1",
+          "gender_affinity": [
+            "neutral"
+          ],
+          "visible": true
+        },
+        {
           "id": "face_square",
           "category": "face_shape",
           "name_zh": "方脸",
@@ -322,6 +364,44 @@
           "visible": true
         },
         {
+          "id": "face_short_square",
+          "category": "face_shape",
+          "name_zh": "短方脸",
+          "name_en": "Short Square Face",
+          "definition": "额头、颧部、下颌三处宽度接近，面中偏短，两侧接近直线，下颌角清楚，下巴短平",
+          "visual_features": [
+            "三处宽度接近",
+            "面中偏短",
+            "两侧接近直线",
+            "下颌角清楚",
+            "下巴短平"
+          ],
+          "prompt_zh": "短方脸，额头、颧部、下颌三处宽度接近，面中偏短，两侧轮廓接近直线，下颌角清楚，下巴短平",
+          "prompt_en": "A short square face with forehead, cheekbones and jaw of similar width, a shorter mid-face, nearly straight sides, a clear jaw angle and a short flat chin.",
+          "mood_tags": [
+            "英气",
+            "硬朗"
+          ],
+          "select_mode": "single",
+          "max_select": 1,
+          "strength_supported": false,
+          "compatibility": [],
+          "conflicts": [],
+          "aliases": [
+            "短方形脸",
+            "小方脸"
+          ],
+          "reference_image": "",
+          "reference_status": "ready",
+          "sort_order": 65,
+          "is_custom": false,
+          "source_section": "A1",
+          "gender_affinity": [
+            "male"
+          ],
+          "visible": true
+        },
+        {
           "id": "face_rectangular",
           "category": "face_shape",
           "name_zh": "长方脸",
@@ -342,7 +422,10 @@
           "strength_supported": false,
           "compatibility": [],
           "conflicts": [],
-          "aliases": [],
+          "aliases": [
+            "长矩形脸",
+            "矩形脸"
+          ],
           "reference_image": "",
           "reference_status": "ready",
           "sort_order": 70,
@@ -382,6 +465,44 @@
           "reference_image": "",
           "reference_status": "ready",
           "sort_order": 80,
+          "is_custom": false,
+          "source_section": "A1",
+          "gender_affinity": [
+            "female"
+          ],
+          "visible": true
+        },
+        {
+          "id": "face_melon_seed",
+          "category": "face_shape",
+          "name_zh": "瓜子脸",
+          "name_en": "Melon Seed Face",
+          "definition": "额头宽度适中，颧部不外挑，两侧从颧部向下连续斜收，下半脸修长，下巴窄而略尖",
+          "visual_features": [
+            "额头宽度适中",
+            "颧部不外挑",
+            "下半脸修长",
+            "下巴窄而略尖"
+          ],
+          "prompt_zh": "瓜子脸，额头宽度适中，颧部不外挑，两侧轮廓从颧部向下连续斜收，下半脸修长，窄下巴略尖并保留自然弧度",
+          "prompt_en": "A melon-seed face with a medium forehead, cheekbones that do not flare out, continuously tapering sides, an elongated lower face and a narrow, slightly pointed chin with a natural soft tip.",
+          "mood_tags": [
+            "清秀",
+            "古典"
+          ],
+          "select_mode": "single",
+          "max_select": 1,
+          "strength_supported": false,
+          "compatibility": [],
+          "conflicts": [],
+          "aliases": [
+            "瓜子形脸",
+            "瓜子脸型",
+            "尖下巴鹅蛋"
+          ],
+          "reference_image": "",
+          "reference_status": "ready",
+          "sort_order": 85,
           "is_custom": false,
           "source_section": "A1",
           "gender_affinity": [
@@ -524,25 +645,32 @@
         {
           "id": "face_oblong",
           "category": "face_shape",
-          "name_zh": "窄长脸",
-          "name_en": "Oblong Face",
-          "definition": "面部细长，横向宽度小",
+          "name_zh": "窄长直线脸",
+          "name_en": "Narrow Straight Face",
+          "definition": "额头、颧部与下颌整体偏窄，纵向轮廓较直，面中偏长，下颌角不突出，下巴窄而略平",
           "visual_features": [
-            "面部细长",
-            "横向宽度小"
+            "整体偏窄",
+            "侧缘纵向较直",
+            "面中偏长",
+            "下颌角不突出",
+            "下巴窄而略平"
           ],
-          "prompt_zh": "窄长脸型，纵向比例明显，面部横向轮廓纤细",
-          "prompt_en": "A long, slender face with restrained width and a fine vertical outline.",
+          "prompt_zh": "窄长直线脸，额头、颧部与下颌整体偏窄，两侧轮廓纵向较直，面中偏长，下颌角不突出，下巴窄而略平",
+          "prompt_en": "A narrow straight face with restrained forehead, cheekbones and jaw, near-vertical sides, a longer mid-face, a soft jaw angle and a narrow, slightly flat chin.",
           "mood_tags": [
             "清冷",
-            "修长"
+            "利落"
           ],
           "select_mode": "single",
           "max_select": 1,
           "strength_supported": false,
           "compatibility": [],
           "conflicts": [],
-          "aliases": [],
+          "aliases": [
+            "窄长脸",
+            "窄长直脸",
+            "直线脸"
+          ],
           "reference_image": "",
           "reference_status": "ready",
           "sort_order": 130,
@@ -22815,6 +22943,9 @@
     "nose_soft_bridge": "/face-assets/references/face/nose/nose_soft_bridge.webp",
     "nose_straight": "/face-assets/references/face/nose/nose_straight.webp",
     "nose_upturned": "/face-assets/references/face/nose/nose_upturned.webp",
-    "nose_wide": "/face-assets/references/face/nose/nose_wide.webp"
+    "nose_wide": "/face-assets/references/face/nose/nose_wide.webp",
+    "face_round_square": "/face-assets/references/face/face_shape/face_round_square.webp",
+    "face_short_square": "/face-assets/references/face/face_shape/face_short_square.webp",
+    "face_melon_seed": "/face-assets/references/face/face_shape/face_melon_seed.webp"
   }
 }

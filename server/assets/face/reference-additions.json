@@ -340,6 +340,9 @@
     "nose_soft_bridge": "/face-assets/references/face/nose/nose_soft_bridge.webp",
     "nose_straight": "/face-assets/references/face/nose/nose_straight.webp",
     "nose_upturned": "/face-assets/references/face/nose/nose_upturned.webp",
-    "nose_wide": "/face-assets/references/face/nose/nose_wide.webp"
+    "nose_wide": "/face-assets/references/face/nose/nose_wide.webp",
+    "face_round_square": "/face-assets/references/face/face_shape/face_round_square.webp",
+    "face_short_square": "/face-assets/references/face/face_shape/face_short_square.webp",
+    "face_melon_seed": "/face-assets/references/face/face_shape/face_melon_seed.webp"
   }
 }
