@@ -34,8 +34,11 @@ import type { SettingsStore } from '../app/control/settings-store.js'
 import type { UsageStore } from '../services/usage-store.js'
 import {
   assessResolutionOutput,
+  backgroundSupportForModel,
+  IMAGE_BACKGROUND_VALUES,
   resolutionSupportForModel,
   resolutionTargetForModel,
+  type ImageBackground,
 } from '../app/control/image-resolution-capabilities.js'
 import { requireAuth } from './auth.js'
 import { isLoopbackAddress } from './update.js'
@@ -103,6 +106,8 @@ interface GenerateBody {
   count?: unknown
   /** 清晰度档位：auto / 1K / 2K / 4K；不传按服务端默认（auto） */
   resolution?: unknown
+  /** 背景输出：opaque / transparent / auto；不传则不向上游发送该字段 */
+  background?: unknown
 }
 
 /** 自由创作一次最多生成的张数 */
@@ -268,6 +273,18 @@ export function registerImageRoutes(
       comfyModel?.workflow,
     )
 
+    const customModel = resolveCustomProviderModel(deps.settings, selectedModel)
+    const magpieBaseUrl = await deps.settings.getBaseUrl()
+    // 背景只对实测支持该字段的模型开放；不支持时忽略，避免打断原有调用
+    const background: ImageBackground | undefined =
+      backgroundSupportForModel(selectedModel, {
+        providerBaseUrl: customModel?.provider.baseUrl,
+        magpieBaseUrl,
+      }) &&
+      IMAGE_BACKGROUND_VALUES.includes(body.background as ImageBackground)
+        ? (body.background as ImageBackground)
+        : undefined
+
     // 参考图：只接受上传接口产出的「参考图/」路径，防止拿任意文件当输入。
     // 单张 referencePath 是角色资产等老调用；referencePaths 是自由创作的多图直传，
     // 两者合并去重后一起送上游，顺序为「先 referencePath，再 referencePaths」。
@@ -426,7 +443,6 @@ export function registerImageRoutes(
     deps.monitor?.metric(callId, 'reference_load_ms', Date.now() - referenceLoadStartedAt)
     // 每次生图都重读上游地址：后台改完立即生效，无需重启服务
     // ComfyUI 工作流 / 自定义供应商 / 内置 Magpie 走三条独立分支
-    const customModel = resolveCustomProviderModel(deps.settings, selectedModel)
     deps.monitor?.annotate(callId, {
       branch: comfyModel ? 'comfyui' : customModel ? 'custom' : 'magpie',
     })
@@ -497,7 +513,7 @@ export function registerImageRoutes(
             }
 
             if (!upstreamOptions) throw new Error('上游配置缺失')
-            const resolutionParams = { ratio: ratio.id, resolution: magpieResolution }
+            const resolutionParams = { ratio: ratio.id, resolution: magpieResolution, background }
             return references.length
               ? await requestImageEdit(
                 upstreamOptions,
@@ -794,6 +810,7 @@ export function registerImageRoutes(
             ? true
             : null,
         resolutionWarning: generatedList.find(item => item.resolutionCheck.warning)?.resolutionCheck.warning ?? null,
+        background: background ?? null,
         upstreamResolutionRequest: comfyModel
           ? `comfy ${comfySize.width}x${comfySize.height}`
           : customModel

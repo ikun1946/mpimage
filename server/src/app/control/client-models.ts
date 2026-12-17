@@ -10,7 +10,7 @@
  */
 import type { ProviderConfig, ProviderModelConfig, SettingsStore } from './settings-store.js'
 import { ImageModelCatalog } from './image-model-catalog.js'
-import { resolutionSupportForModel } from './image-resolution-capabilities.js'
+import { backgroundSupportForModel, resolutionSupportForModel } from './image-resolution-capabilities.js'
 import { modelDescription } from './image-model-descriptions.js'
 import type { ImageResolution } from '../platform/config.js'
 import {
@@ -33,6 +33,8 @@ export interface ClientImageModel {
   resolutionNote: string
   /** 模型选择菜单里的悬停介绍 */
   description: string
+  /** 该模型是否支持 background 字段；不支持时客户端不显示背景开关 */
+  backgroundSupported: boolean
 }
 
 const CUSTOM_PREFIX = 'p:'
@@ -81,9 +83,11 @@ export async function listClientImageModels(
         resolutionTiers: resolution.tiers,
         resolutionNote: resolution.uiNote ?? resolution.note,
         description: modelDescription(model.id, label),
+        backgroundSupported: backgroundSupportForModel(model.id),
       }
     })
 
+  const magpieBaseUrl = await settings.getBaseUrl()
   for (const provider of settings.getProviders()) {
     if (provider.enabled === false) continue
     for (const model of provider.models) {
@@ -92,6 +96,10 @@ export async function listClientImageModels(
       if (visibility[publicId] === false) continue
       const label = aliases[publicId] || model.label || model.id
       const resolution = resolutionSupportForModel(publicId)
+      const background = backgroundSupportForModel(publicId, {
+        providerBaseUrl: provider.baseUrl,
+        magpieBaseUrl,
+      })
       models.push({
         id: publicId,
         label,
@@ -99,6 +107,7 @@ export async function listClientImageModels(
         resolutionTiers: resolution.tiers,
         resolutionNote: resolution.uiNote ?? resolution.note,
         description: modelDescription(publicId, label),
+        backgroundSupported: background,
       })
     }
   }
@@ -116,6 +125,7 @@ export async function listClientImageModels(
       resolutionTiers: resolution.tiers,
       resolutionNote: resolution.uiNote ?? resolution.note,
       description: modelDescription(publicId, label),
+      backgroundSupported: backgroundSupportForModel(publicId),
     })
   }
 

@@ -559,6 +559,25 @@ npm run test:resolution:ui
 npm run test:revise:ui
 ```
 
+### 背景输出
+
+自由创作与接口都支持 `background` 字段，取值为 `opaque`、`transparent`、`auto`：
+
+- `opaque` 强制不透明，提示词写“无缝背景”“四周留白”时也能拿到完整背景；
+- `transparent` 返回带透明通道的 PNG，主体按模型判断抠出；
+- `auto` 交给上游自行判断，等价于不传该字段。
+
+只有实测执行该字段的模型才会收到它：`codex/` 前缀的 GPT Image，以及地址与本机
+Magpie 网关一致的自定义供应商 GPT 模型。ComfyUI 与其它模型即使传了也会被忽略，
+客户端同样不显示该选项。不传该字段时行为与旧版本完全一致。
+
+```bash
+curl -X POST http://127.0.0.1:8787/api/images \
+  -H 'Content-Type: application/json' \
+  -H 'Cookie: huajing_session=<token>' \
+  -d '{"prompt":"一只白色茶杯，16:9","ratio":"16:9","background":"opaque"}'
+```
+
 > 老版本 README 曾记录：Codex 通道对 `size` 和提示词里的分辨率写法都不敏感。
 > 这条结论现在仍适用于 Codex 通道，因此该模型只开放“自动”；不要把这条结论
 > 扩展到所有 Magpie 模型。

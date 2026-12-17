@@ -1,11 +1,14 @@
 import { ApiError } from '../../platform/errors.js'
 import type { ImageResolution } from '../../platform/config.js'
+import type { ImageBackground } from '../../control/image-resolution-capabilities.js'
 
 /** auto 时不带上游字段，保持与旧版完全一致的构图行为 */
 interface ResolutionParams {
   /** 画幅 id，例如 16:9；仅在上游需要把档位换算成像素时使用 */
   ratio?: string
   resolution?: Exclude<ImageResolution, 'auto'>
+  /** 背景输出：仅在选择时传给上游，不传则沿用上游默认判断 */
+  background?: ImageBackground
 }
 
 export interface MagpieOptions {
@@ -67,6 +70,9 @@ export async function requestImage(
     body.size = params.ratio
     body.resolution = params.resolution
   }
+  if (params.background) {
+    body.background = params.background
+  }
   return callImageEndpoint(
     options,
     `${options.baseUrl}/v1/images/generations`,
@@ -99,6 +105,9 @@ export async function requestImageEdit(
   if (params.resolution && params.ratio) {
     form.append('size', params.ratio)
     form.append('resolution', params.resolution)
+  }
+  if (params.background) {
+    form.append('background', params.background)
   }
   for (const image of params.images) {
     form.append(

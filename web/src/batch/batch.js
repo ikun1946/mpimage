@@ -171,6 +171,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       // 自由创作的画面比例、分辨率、生图模型与提示词草稿，刷新后保持
       freeRatio: '1:1',
       freeResolution: 'auto',
+      freeBackground: 'opaque',
       freeLayout: 'stack',
       freeResultView: 'collage',
       freeModel: '',
@@ -287,6 +288,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       freeRatio: document.querySelector('#free-ratio'),
       freeResolution: document.querySelector('#free-resolution'),
       freeResolutionNote: document.querySelector('#free-resolution-note'),
+      freeBackground: document.querySelector('#free-background'),
       freeLayout: document.querySelector('.free-layout'),
       freeLayoutSwitch: document.querySelector('#free-layout-switch'),
       settingsMenuButton: document.querySelector('#settings-menu-button'),
@@ -401,6 +403,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         }
         if (typeof saved.freeResolution === 'string') {
           state.freeResolution = normalizeResolution(saved.freeResolution)
+        }
+        if (typeof saved.freeBackground === 'string') {
+          state.freeBackground = normalizeBackground(saved.freeBackground)
         }
         if (saved.freeLayout === 'split' || saved.freeLayout === 'stack') {
           state.freeLayout = saved.freeLayout
@@ -572,11 +577,17 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     const RESOLUTION_VALUES = ['auto', '1K', '2K', '4K']
+    const BACKGROUND_VALUES = ['opaque', 'transparent', 'auto']
 
     function normalizeResolution(value) {
       const key = typeof value === 'string' ? value.trim().toUpperCase() : ''
       if (key === 'AUTO') return 'auto'
       return RESOLUTION_VALUES.includes(key) ? key : 'auto'
+    }
+
+    function normalizeBackground(value) {
+      const key = typeof value === 'string' ? value.trim().toLowerCase() : ''
+      return BACKGROUND_VALUES.includes(key) ? key : 'opaque'
     }
 
     function normalizeBulkParams(saved) {
@@ -670,6 +681,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           concurrencyCustom: state.concurrencyCustom,
           freeRatio: state.freeRatio,
           freeResolution: state.freeResolution,
+          freeBackground: state.freeBackground,
           freeLayout: state.freeLayout,
           freeResultView: state.freeResultView,
           freeModel: state.freeModel,
@@ -1876,7 +1888,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     function resolutionOptionLabel(choice, choices, ratioId, modelId) {
       if (choice.id === 'auto') {
-        return choices.length > 1 ? '自动（模型原生尺寸）' : '自动（仅模型原生尺寸）'
+        return '自动'
       }
       const target = resolutionTargetLabel(choice, ratioId, modelId)
       return target ? `${choice.label}（${target}）` : choice.label
@@ -1904,6 +1916,46 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     /** 当前模型的分辨率限制说明；旧后端没有该字段时返回空串 */
     function resolutionNoteForModel(modelId) {
       return resolutionModel(modelId)?.resolutionNote || ''
+    }
+
+    /** 背景选项由服务端下发；旧后端没有该字段时用固定三项 */
+    function allBackgroundChoices() {
+      const list = Array.isArray(serverConfig?.backgrounds) ? serverConfig.backgrounds : []
+      const options = list
+        .filter(item => item && typeof item.id === 'string')
+        .map(item => ({ id: normalizeBackground(item.id), label: String(item.label || item.id) }))
+      return options.length
+        ? options
+        : [
+          { id: 'opaque', label: '不透明' },
+          { id: 'transparent', label: '透明' },
+          { id: 'auto', label: '自动' },
+        ]
+    }
+
+    function backgroundSupported(modelId) {
+      return resolutionModel(modelId)?.backgroundSupported === true
+    }
+
+    function renderBackgroundSelect() {
+      const field = dom.freeBackground?.closest('.meta-field')
+      const dot = document.querySelector('#free-background-dot')
+      const select = dom.freeBackground
+      if (!select) return
+      const supported = backgroundSupported(state.freeModel)
+      if (field) field.hidden = !supported
+      if (dot) dot.hidden = !supported
+      if (!supported) return
+      const choices = allBackgroundChoices()
+      const current = choices.some(item => item.id === state.freeBackground)
+        ? state.freeBackground
+        : 'opaque'
+      select.innerHTML = choices
+        .map(item => `<option value="${escapeAttr(item.id)}" ${item.id === current ? 'selected' : ''}>${escapeHtml(item.label)}</option>`)
+        .join('')
+      select.value = current
+      state.freeBackground = current
+      refreshMenuSelect(select)
     }
 
     function updateFreeResolutionNote() {
@@ -1968,7 +2020,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       const panel = dom.panels[type]
       const modelOptions = imageModelChoices()
       const requestedBulkModel = state.bulkParams[type]?.model || ''
-      const bulkModel = modelOptions.options.some(option => option.id === requestedBulkModel)
+      // 配置还没回来时先沿用本地选择，等 renderActivePanel() 拿到模型后再校验
+      const bulkModel = !modelOptions.options.length || modelOptions.options.some(option => option.id === requestedBulkModel)
         ? requestedBulkModel
         : modelOptions.defaultId
       if (bulkModel !== requestedBulkModel) {
@@ -1988,7 +2041,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         <div class="workspace-head">
           <div>
             <h2>${meta.label}</h2>
-            <p><span data-page-count="${type}"></span> 项资产 · 当前批量比例 ${state.bulkParams[type]?.ratio || meta.defaultRatio} · 分辨率 ${bulkResolution === 'auto' ? '自动（模型原生）' : bulkResolution}；比例可每行单独调整</p>
+            <p><span data-page-count="${type}"></span> 项资产 · 当前批量比例 ${state.bulkParams[type]?.ratio || meta.defaultRatio} · 分辨率 ${bulkResolution === 'auto' ? '自动' : bulkResolution}；比例可每行单独调整</p>
           </div>
           <div class="legend">
             <span class="badge queued">排队中</span>
@@ -2548,7 +2601,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       const count = panel.querySelector('[data-page-count]')
       const ratio = state.bulkParams[type]?.ratio || TYPE_META[type].defaultRatio
       const resolution = normalizeResolution(state.bulkParams[type]?.resolution)
-      summary.textContent = `${count ? count.textContent : countType(type)} 项资产 · 当前批量比例 ${ratio} · 分辨率 ${resolution === 'auto' ? '自动（模型原生）' : resolution}；比例可每行单独调整`
+      summary.textContent = `${count ? count.textContent : countType(type)} 项资产 · 当前批量比例 ${ratio} · 分辨率 ${resolution === 'auto' ? '自动' : resolution}；比例可每行单独调整`
     }
 
     function generateWholeType(type) {
@@ -2712,6 +2765,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       // 模型、比例与分辨率总是跟着服务端配置一起刷新
       renderModelSelects()
       renderResolutionSelects()
+      renderBackgroundSelect()
       refreshMenuSelect(dom.freeRatio)
     }
 
@@ -2728,6 +2782,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           ? model.resolutionTiers.map(normalizeResolution)
           : [],
         resolutionNote: typeof model.resolutionNote === 'string' ? model.resolutionNote : '',
+        backgroundSupported: model.backgroundSupported === true,
       }))
       // 默认模型直接选中它本身，不再额外造一条「跟随服务端默认」，
       // 否则同一个模型会在下拉里出现两次
@@ -2743,6 +2798,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
      */
     function renderModelSelects() {
       const { options, defaultId } = imageModelChoices()
+      // 首屏可能还没拿到 /api/config：这时不能把本地记住的模型当成无效值清掉，
+      // 否则刷新后会被列表第一个模型顶替。
+      const hasOptions = options.length > 0
       document.querySelectorAll('[data-model-select]').forEach(select => {
         const current = select === dom.freeModel ? state.freeModel : select.value
         select.innerHTML = options
@@ -2751,11 +2809,11 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
             return `<option value="${escapeAttr(option.id)}" data-description="${escapeAttr(description)}" title="${escapeAttr(description)}">${escapeHtml(option.label)}</option>`
           })
           .join('') || '<option value="">没有可用的生图模型</option>'
-        const valid = options.some(option => option.id === current)
-        const next = valid ? current : defaultId
+        const valid = hasOptions && options.some(option => option.id === current)
+        const next = valid || !hasOptions ? current : defaultId
         select.value = next
         // 之前选的模型被后台关掉时，把自由创作的选择同步到新默认值
-        if (select === dom.freeModel && !valid) state.freeModel = next
+        if (select === dom.freeModel && hasOptions && !valid) state.freeModel = next
       })
       refreshMenuSelect(dom.freeModel)
     }
@@ -5090,6 +5148,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           titlePrompt: typedPrompt,
           ratio: dom.freeRatio.value,
           resolution: normalizeResolution(dom.freeResolution?.value || state.freeResolution),
+          background: backgroundSupported(dom.freeModel?.value || state.freeModel)
+            ? normalizeBackground(dom.freeBackground?.value || state.freeBackground)
+            : undefined,
           model: dom.freeModel?.value || undefined,
           category: '自由创作',
           name: `自由创作-${timestamp()}`,
@@ -5381,16 +5442,30 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       return card
     }
 
-    /** 单图角标用真实像素比例：卡片盒子也是按它算的，避免和请求比例对不上 */
+    /**
+     * 单图角标优先显示用户选中的画幅。
+     * 上游原生尺寸常是近似值（例如 16:9 返回 1376×768，约分后成 43:24），
+     * 只要和请求比例差在 2.5% 内，就按请求比例显示，避免角标突然变成陌生数字。
+     */
     function freeSingleRatioLabel(item) {
       const width = Number(item?.width) || 0
       const height = Number(item?.height) || 0
+      const requested = /^(\d+)\s*:\s*(\d+)$/.exec(String(item?.ratio || '').trim())
       if (width > 0 && height > 0) {
+        const actualRatio = width / height
+        const requestedRatio = requested ? Number(requested[1]) / Number(requested[2]) : 0
+        if (
+          requestedRatio > 0 &&
+          Math.abs(actualRatio - requestedRatio) / requestedRatio <= 0.025
+        ) {
+          return `${requested[1]}:${requested[2]}`
+        }
         const gcd = (a, b) => (b ? gcd(b, a % b) : a)
         const divisor = gcd(width, height)
         const w = width / divisor
         const h = height / divisor
         if (w <= 64 && h <= 64) return `${w}:${h}`
+        return freeCollageRatioLabel(item)
       }
       return freeCollageRatioLabel(item)
     }
@@ -5404,6 +5479,12 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         const label = item ? freeSingleRatioLabel(item) : ''
         dom.freeSingleRatio.textContent = label
         dom.freeSingleRatio.hidden = !label
+        // 角标按请求画幅显示时，真实像素放在悬停提示里，避免信息丢失
+        if (item?.width && item?.height) {
+          dom.freeSingleRatio.title = `模型实际输出 ${item.width} × ${item.height}`
+        } else {
+          dom.freeSingleRatio.removeAttribute('title')
+        }
       }
       if (dom.freeSingleCount) {
         dom.freeSingleCount.textContent = total ? `${index + 1} / ${total}` : ''
@@ -5448,7 +5529,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       sizeFreeSingleDeck(items[freeSingleIndex] || null)
       updateFreeSingleMeta()
       if (dom.freeSingleLoading) {
-        dom.freeSingleLoading.hidden = items.length > 0 || !state.freeBusy
+        // 生成中即使已有旧图，也要明确盖住预览，避免刷新接回后看起来像停了
+        dom.freeSingleLoading.hidden = !state.freeBusy
       }
       if (dom.freeDownload) dom.freeDownload.disabled = !items.length
       if (dom.freeMaximize) dom.freeMaximize.disabled = !items.length
@@ -6324,7 +6406,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
         // 参数下拉包成 Claude 风格圆角菜单，原生 select 仍是状态源
         if (dom.freeImageCount) dom.freeImageCount.value = String(state.freeImageCount)
-        ;[dom.freeModel, dom.freeRatio, dom.freeResolution, dom.freeStyle, dom.freeImageCount].forEach(enhanceMenuSelect)
+        ;[dom.freeModel, dom.freeRatio, dom.freeResolution, dom.freeBackground, dom.freeStyle, dom.freeImageCount].forEach(enhanceMenuSelect)
 
         // 窗口变宽/变窄会改变换行，输入条高度跟着重算
         window.addEventListener('pagehide', () => {
@@ -6560,8 +6642,16 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         state.freeModel = dom.freeModel.value
         // 换了模型就只保留该模型支持的档位；原档位不支持时明确告知用户
         renderResolutionSelects()
+        renderBackgroundSelect()
         const notice = resolutionFallbackNotice(previousResolution, state.freeResolution, state.freeModel)
         if (notice) showToast(notice, true)
+        persistSoon()
+        return
+      }
+
+      // 自由创作背景：记住选择，刷新后保持
+      if (event.target === dom.freeBackground) {
+        state.freeBackground = normalizeBackground(dom.freeBackground.value)
         persistSoon()
         return
       }

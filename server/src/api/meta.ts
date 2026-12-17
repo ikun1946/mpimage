@@ -11,12 +11,13 @@ export function registerMetaRoutes(
   app.get('/api/config', async () => {
     // 生图模型 = Magpie 实际返回的清单 + 后台配置的自定义供应商 + ComfyUI 工作流
     const { models: clientModels } = await listClientImageModels(deps.settings)
-    const imageModels = clientModels.map(({ id, label, resolutionTiers, resolutionNote, description }) => ({
+    const imageModels = clientModels.map(({ id, label, resolutionTiers, resolutionNote, description, backgroundSupported }) => ({
       id,
       label,
       resolutionTiers,
       resolutionNote,
       description,
+      backgroundSupported,
     }))
     const configuredModel = deps.settings.getImageModel()
     // 默认模型排第一位，客户端下拉打开就能看到它；默认值可能来自自定义供应商
@@ -39,6 +40,12 @@ export function registerMetaRoutes(
       /** 生图清晰度档位；auto 不改变上游默认尺寸 */
       resolutions: config.imageResolutions.map(({ id, label, longEdge }) => ({ id, label, longEdge })),
       defaultResolution: config.defaultImageResolution,
+      /** 背景输出选项；仅对 backgroundSupported 的模型显示 */
+      backgrounds: [
+        { id: 'opaque', label: '不透明' },
+        { id: 'transparent', label: '透明' },
+        { id: 'auto', label: '自动' },
+      ],
       /** 客户端可选的生图模型；服务端控制台可以逐项关掉，关掉的不下发给客户端 */
       imageModels,
       /** 客户端不传 model 时用的模型；若后台默认模型被关掉，就用列表里第一个 */

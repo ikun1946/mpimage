@@ -24,6 +24,7 @@ const TOKEN = 'resolution-contract-token'
 
 const {
   assessResolutionOutput,
+  backgroundSupportForModel,
   resolutionSupportForModel,
   resolutionTargetForModel,
 } = await import('../server/dist/app/control/image-resolution-capabilities.js')
@@ -51,6 +52,32 @@ const ratios = {
 assert.deepEqual(resolutionSupportForModel('codex/gpt-image-2').tiers, ['auto'])
 assert.match(resolutionSupportForModel('codex/gpt-image-2').note, /原生尺寸/)
 assert.equal(resolutionSupportForModel('codex/gpt-image-2').uiNote, '')
+
+assert.equal(backgroundSupportForModel('codex/gpt-image-2'), true)
+assert.equal(backgroundSupportForModel('ai-studio/gemini-3-pro-image'), false)
+assert.equal(backgroundSupportForModel('comfy:test'), false)
+assert.equal(backgroundSupportForModel('p:provider:model'), false)
+assert.equal(
+  backgroundSupportForModel('p:magpie-gpt:group/gpt', {
+    providerBaseUrl: 'http://127.0.0.1:3425/',
+    magpieBaseUrl: 'http://127.0.0.1:3425',
+  }),
+  true,
+)
+assert.equal(
+  backgroundSupportForModel('p:magpie-gpt:group/gpt', {
+    providerBaseUrl: 'http://127.0.0.1:9999',
+    magpieBaseUrl: 'http://127.0.0.1:3425',
+  }),
+  false,
+)
+assert.equal(
+  backgroundSupportForModel('p:other:gemini-3-pro-image', {
+    providerBaseUrl: 'http://127.0.0.1:3425',
+    magpieBaseUrl: 'http://127.0.0.1:3425',
+  }),
+  false,
+)
 
 const mappedComfy = {
   mapping: {
@@ -161,6 +188,23 @@ const mock = createServer(async (req, res) => {
     }))
     return
   }
+  if (req.method === 'POST' && req.url === '/v1/images/edits') {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const raw = Buffer.concat(chunks).toString('latin1')
+    const fields = {}
+    for (const match of raw.matchAll(/name="([^"]+)"\r\n\r\n([^\r]*)\r\n/g)) {
+      fields[match[1]] = match[2]
+    }
+    upstreamRequests.push({ edit: true, ...fields })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      data: [{ b64_json: pngBuffer(1254, 1254).toString('base64') }],
+      model: fields.model,
+      usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 },
+    }))
+    return
+  }
   res.writeHead(404).end()
 })
 
@@ -233,8 +277,12 @@ try {
   const lite = config.imageModels.find(model => model.id === 'ai-studio/gemini-3.1-flash-lite-image')
   assert.deepEqual(codex?.resolutionTiers, ['auto'])
   assert.equal(codex?.resolutionNote, '')
+  assert.equal(codex?.backgroundSupported, true)
   assert.deepEqual(gemini?.resolutionTiers, ['auto', '1K', '2K', '4K'])
   assert.deepEqual(lite?.resolutionTiers, ['auto', '1K'])
+  assert.equal(gemini?.backgroundSupported, false)
+  assert.equal(lite?.backgroundSupported, false)
+  assert.deepEqual(config.backgrounds.map(item => item.id), ['opaque', 'transparent', 'auto'])
 
   const beforeUnsupported = upstreamRequests.length
   const unsupported = await postImage({ model: 'codex/gpt-image-2', ratio: '1:1', resolution: '1K' })
@@ -311,6 +359,65 @@ try {
   assert.equal(invalid.status, 400)
   assert.equal(invalid.body.code, 'RESOLUTION_INVALID')
 
+  // 背景参数：支持的模型按选择转发，不传则不发；不支持的模型一律不发
+  const noBackground = await postImage({ model: 'codex/gpt-image-2', ratio: '1:1' })
+  assert.equal(noBackground.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, undefined)
+
+  const opaque = await postImage({ model: 'codex/gpt-image-2', ratio: '1:1', background: 'opaque' })
+  assert.equal(opaque.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, 'opaque')
+
+  const transparent = await postImage({ model: 'codex/gpt-image-2', ratio: '16:9', background: 'transparent' })
+  assert.equal(transparent.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, 'transparent')
+
+  const autoBackground = await postImage({ model: 'codex/gpt-image-2', ratio: '1:1', background: 'auto' })
+  assert.equal(autoBackground.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, 'auto')
+
+  const ignoredBackground = await postImage({
+    model: 'ai-studio/gemini-3-pro-image',
+    ratio: '1:1',
+    resolution: '1K',
+    background: 'transparent',
+  })
+  assert.equal(ignoredBackground.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, undefined)
+
+  const invalidBackground = await postImage({ model: 'codex/gpt-image-2', ratio: '1:1', background: 'bogus' })
+  assert.equal(invalidBackground.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, undefined)
+
+  // 图生图走 multipart：background 同样要落到上游表单字段
+  const reference = await fetch(`${base}/api/reference-images`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: '测试',
+      dataUrl: `data:image/png;base64,${pngBuffer(64, 64).toString('base64')}`,
+    }),
+  }).then(response => response.json())
+  assert.ok(reference.path, '参考图应上传成功')
+
+  const editOpaque = await postImage({
+    model: 'codex/gpt-image-2',
+    ratio: '1:1',
+    background: 'opaque',
+    referencePaths: [reference.path],
+  })
+  assert.equal(editOpaque.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.edit, true)
+  assert.equal(upstreamRequests.at(-1)?.background, 'opaque')
+
+  const editDefault = await postImage({
+    model: 'codex/gpt-image-2',
+    ratio: '1:1',
+    referencePaths: [reference.path],
+  })
+  assert.equal(editDefault.status, 200)
+  assert.equal(upstreamRequests.at(-1)?.background, undefined)
+
   console.log('✓ 能力表：Codex 仅 auto，Comfy 2K 上限，未映射宽高仅 auto')
   console.log('✓ 尺寸换算：1K/2K/4K、正方形/横屏/竖屏、Comfy 2048 上限')
   console.log('✓ 生成后核对：1024 通过，1254 回落会明确报警')
@@ -318,6 +425,8 @@ try {
   console.log('✓ 参数链路：选择值 → /api/images → Magpie size/resolution 全部一致')
   console.log('✓ 连续切换：1K → 4K → 2K 每次请求与返回尺寸都正确')
   console.log('✓ 请求日志：保留请求值、目标尺寸、实际上游参数与差异提示')
+  console.log('✓ 背景参数：Codex 通道按选择转发 opaque/transparent/auto，非法值与不支持的模型都不发')
+  console.log('✓ 图生图：multipart 表单同样转发 background，未选择时不带该字段')
   console.log(`测试日志：${tempRoot}`)
 } finally {
   try {

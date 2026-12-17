@@ -53,6 +53,14 @@ const mock = createServer(async (req, res) => {
       width = 1254
       height = 1254
     }
+    // Nano Banana 的 16:9 原生输出：约分后正好是 43:24
+    if (String(body.prompt || '').includes('FORCE_43_24')) {
+      width = 1376
+      height = 768
+    }
+  if (String(body.prompt || '').includes('SLOW_REFRESH')) {
+    await new Promise(resolve => setTimeout(resolve, 6000))
+  }
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({
       data: [{ b64_json: validPng(width, height).toString('base64') }],
@@ -161,10 +169,39 @@ try {
       noteHidden: document.querySelector('#free-resolution-note')?.hidden ?? false,
     }
   })()`)
-  assert.deepEqual(codexUi.options, ['自动（仅模型原生尺寸）'])
+  assert.deepEqual(codexUi.options, ['自动'])
   assert.equal(codexUi.value, 'auto')
   assert.equal(codexUi.note, '')
   assert.equal(codexUi.noteHidden, true)
+
+  const backgroundUi = await evalJs(`(() => {
+    const field = document.querySelector('#free-background')?.closest('.meta-field')
+    const select = document.querySelector('#free-background')
+    return {
+      visible: Boolean(field) && !field.hidden,
+      options: select ? [...select.options].map(option => option.textContent) : [],
+      value: select?.value || '',
+    }
+  })()`)
+  assert.equal(backgroundUi.visible, true)
+  assert.deepEqual(backgroundUi.options, ['不透明', '透明', '自动'])
+  assert.equal(backgroundUi.value, 'opaque')
+
+  await setSelect('#free-background', 'transparent')
+  await setSelect('#free-ratio', '16:9')
+  await typePrompt('一只橘猫坐在木窗台上，水彩画风格')
+  const beforeTransparent = upstreamRequests.length
+  await clickSubmit()
+  await waitFor(() => Promise.resolve(upstreamRequests.length > beforeTransparent), 30_000, () => serverOutput)
+  await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('生成完成')`), 30_000)
+  assert.equal(upstreamRequests.at(-1)?.background, 'transparent')
+
+  await setSelect('#free-background', 'opaque')
+  const beforeOpaque = upstreamRequests.length
+  await clickSubmit()
+  await waitFor(() => Promise.resolve(upstreamRequests.length > beforeOpaque), 30_000, () => serverOutput)
+  await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('生成完成')`), 30_000)
+  assert.equal(upstreamRequests.at(-1)?.background, 'opaque')
 
   await evalJs(`(() => {
     const select = document.querySelector('#free-model')
@@ -173,6 +210,12 @@ try {
     return true
   })()`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#free-resolution option').length === 4`))
+
+  const geminiBackground = await evalJs(`(() => {
+    const field = document.querySelector('#free-background')?.closest('.meta-field')
+    return { visible: Boolean(field) && !field.hidden }
+  })()`)
+  assert.equal(geminiBackground.visible, false)
 
   const geminiUi = await evalJs(`(() => ({
     options: [...document.querySelector('#free-resolution').options].map(option => option.textContent),
@@ -190,6 +233,7 @@ try {
   await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('1024 × 576')`), 20_000)
   assert.equal(upstreamRequests.at(-1)?.size, '16:9')
   assert.equal(upstreamRequests.at(-1)?.resolution, '1K')
+  assert.equal(upstreamRequests.at(-1)?.background, undefined)
 
   await setSelect('#free-resolution', '4K')
   await clickSubmit()
@@ -200,6 +244,21 @@ try {
   await clickSubmit()
   await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('2048 × 1152')`), 20_000)
   assert.equal(upstreamRequests.at(-1)?.resolution, '2K')
+
+  // 上游按 16:9 画幅返回 1376×768（约分后 43:24）时，角标仍应显示用户选中的 16:9
+  await setSelect('#free-resolution', 'auto')
+  await setSelect('#free-ratio', '16:9')
+  await typePrompt('FORCE_43_24 Nano Banana 画幅角标测试')
+  await clickSubmit()
+  await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('1376 × 768')`), 20_000)
+  await evalJs(`document.querySelector('[data-result-view="single"]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#free-single-ratio')?.textContent === '16:9'`))
+  const ratioChip = await evalJs(`(() => ({
+    label: document.querySelector('#free-single-ratio').textContent,
+    title: document.querySelector('#free-single-ratio').title,
+  }))()`)
+  assert.equal(ratioChip.label, '16:9')
+  assert.match(ratioChip.title, /1376 × 768/)
 
   // 上游没按档位输出时，页面必须明说，而不是只显示一个“生成完成”
   await setSelect('#free-resolution', '1K')
@@ -225,12 +284,27 @@ try {
     options: [...document.querySelector('#free-resolution').options].map(option => option.textContent),
     toast: document.querySelector('#toast')?.textContent || '',
   }))()`)
-  assert.deepEqual(afterSwitch.options, ['自动（仅模型原生尺寸）'])
+  assert.deepEqual(afterSwitch.options, ['自动'])
   assert.match(afterSwitch.toast, /不支持 1K/)
 
   await setSelect('#free-ratio', '1:1')
   await clickSubmit()
   await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('1254 × 1254')`), 20_000)
+
+  // 慢任务进行中刷新：后台任务应继续，刷新后的页面要接回并显示结果
+  await typePrompt('SLOW_REFRESH 刷新接回测试')
+  await clickSubmit()
+  await new Promise(resolve => setTimeout(resolve, 800))
+  await cdp('Page.reload', { ignoreCache: true })
+  await waitForPage(
+    () => evalJs(`document.querySelector('#free-status')?.textContent.includes('后台仍在生成')`),
+    15_000,
+  )
+  await waitForPage(
+    () => evalJs(`document.querySelector('#free-status')?.textContent.includes('已接回刷新前的生成结果')`),
+    30_000,
+  )
+  await typePrompt('一只橘猫坐在木窗台上，水彩画风格')
 
   // 多图单视图：右上角工具栏和左右切换控件必须始终在牌堆/切图动画之上
   await setSelect('#free-image-count', '4')
@@ -361,8 +435,8 @@ try {
     options: [...document.querySelector('#bulk-resolution-role').options].map(option => option.textContent),
     summary: document.querySelector('[data-panel="role"] .workspace-head p')?.textContent || '',
   }))()`)
-  assert.deepEqual(batchCodex.options, ['自动（仅模型原生尺寸）'])
-  assert.match(batchCodex.summary, /分辨率 自动（模型原生）/)
+  assert.deepEqual(batchCodex.options, ['自动'])
+  assert.match(batchCodex.summary, /分辨率 自动/)
 
   await setSelect('#bulk-model-role', 'ai-studio/gemini-3-pro-image')
   await waitForPage(() => evalJs(`document.querySelectorAll('#bulk-resolution-role option').length === 4`))
@@ -383,7 +457,17 @@ try {
   assert.equal(upstreamRequests.at(-1)?.size, '16:9')
   assert.equal(upstreamRequests.at(-1)?.resolution, '1K')
 
-  console.log('✓ 页面默认 Codex：分辨率下拉只有“自动（仅模型原生尺寸）”')
+  // 刷新后要保留刚选的模型，不能被首屏还没加载出的模型列表顶成默认值
+  await setSelect('#free-model', 'ai-studio/gemini-3-pro-image')
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await cdp('Page.reload', { ignoreCache: true })
+  await waitForPage(() => evalJs(`document.querySelectorAll('#free-model option').length > 1`))
+  assert.equal(
+    await evalJs(`document.querySelector('#free-model').value`),
+    'ai-studio/gemini-3-pro-image',
+  )
+
+  console.log('✓ 页面默认 Codex：分辨率下拉只有“自动”')
   console.log('✓ 捏脸入口、独立页面与旧地址跳转均正常')
   console.log('✓ 切到 Gemini：1K/2K/4K 正常出现，并显示目标像素')
   console.log('✓ 16:9 1K → 1024×576、4K → 4096×2304、2K → 2048×1152')
@@ -393,6 +477,8 @@ try {
   console.log('✓ 多图单视图：右上角工具栏与切图箭头在牌堆和动画之上')
   console.log('✓ 批量入口与自由创作使用同一套分辨率白名单')
   console.log('✓ 批量生成 16:9 1K：上游收到 size=16:9、resolution=1K，页面显示 1024×576')
+  console.log('✓ 生成中刷新：后台任务继续并接回结果')
+  console.log('✓ 刷新页面后保留已选模型，不会被默认模型顶替')
   console.log(`测试日志：${runDir}`)
 } finally {
   try {

@@ -44,6 +44,35 @@ export interface ResolutionAssessment {
   warning?: string
 }
 
+/**
+ * 背景输出：opaque 强制不透明，transparent 返回透明底，auto 交给模型判断。
+ * 目前只有 Codex 通道的 GPT Image 实测校验并执行该字段。
+ */
+export type ImageBackground = 'opaque' | 'transparent' | 'auto'
+
+export const IMAGE_BACKGROUND_VALUES: ImageBackground[] = ['opaque', 'transparent', 'auto']
+
+/**
+ * 该模型是否真的读取 background 字段；不支持的模型不显示开关，也不向上游发送。
+ * 自定义供应商指向同一个 Magpie 网关时，其 GPT 模型走的也是 Codex 出图通道。
+ */
+export function backgroundSupportForModel(
+  publicId: string,
+  gateway?: { providerBaseUrl?: string; magpieBaseUrl?: string },
+): boolean {
+  const id = publicId.trim().toLowerCase()
+  if (id.startsWith('comfy:')) return false
+  if (id.startsWith('codex/')) return true
+  if (!id.includes('gpt')) return false
+  const providerBaseUrl = normalizeGateway(gateway?.providerBaseUrl)
+  const magpieBaseUrl = normalizeGateway(gateway?.magpieBaseUrl)
+  return Boolean(providerBaseUrl && magpieBaseUrl && providerBaseUrl === magpieBaseUrl)
+}
+
+function normalizeGateway(url?: string): string {
+  return (url || '').trim().replace(/\/+$/, '').toLowerCase()
+}
+
 export function resolutionSupportForModel(
   publicId: string,
   comfyWorkflow?: Pick<ComfyWorkflowConfig, 'mapping'>,
