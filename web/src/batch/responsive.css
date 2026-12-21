@@ -144,7 +144,7 @@
 
   .header-actions {
     position: relative;
-    flex: 1 1 100%;
+    flex: none;
     justify-content: flex-end;
   }
 

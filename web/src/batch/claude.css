@@ -7,7 +7,7 @@
 
 :root {
   /* 侧栏连续伸缩：1024 不再被写死成 240，跨断点也不会忽宽忽窄 */
-  --rail-width: clamp(232px, 20vw, 300px);
+  --rail-width: clamp(208px, 18vw, 264px);
 }
 
 .app {
@@ -174,16 +174,6 @@
 
 .rail-nav .tab.active::after {
   display: none;
-}
-
-.rail-nav-extra {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.rail-action {
-  cursor: pointer;
 }
 
 .rail-nav .tab-count {
@@ -1207,9 +1197,10 @@ body[data-mode="create"] .app-main main {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
-/* ===== 顶栏右侧：布局切换 + 设置 ===== */
+/* ===== 顶栏右侧：生成记录入口 + 创作布局切换 ===== */
 .topbar-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
 }
@@ -1786,45 +1777,15 @@ html[data-theme="dark"] {
 }
 
 
-/* ===== 生成记录面板：入口在侧栏左下，面板贴着侧栏右侧展开 ===== */
+/* ===== 生成记录面板：入口在顶栏右上角，面板贴着顶栏右下方展开 ===== */
 
 .batch-shell .history-panel {
   top: 60px;
-  right: auto;
+  right: 20px;
   bottom: 16px;
-  left: calc(var(--rail-width) + 20px);
-  width: min(480px, calc(100vw - var(--rail-width) - 40px));
+  left: auto;
+  width: min(480px, calc(100vw - 40px));
   max-height: none;
-}
-
-.batch-shell .history-panel.visible {
-  animation-name: history-panel-in-left;
-}
-
-.batch-shell .history-panel.is-closing {
-  animation-name: history-panel-out-left;
-}
-
-@keyframes history-panel-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-10px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-  }
-}
-
-@keyframes history-panel-out-left {
-  from {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(-8px) scale(0.99);
-  }
 }
 
 @media (max-width: 760px) {

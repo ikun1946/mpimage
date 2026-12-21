@@ -51,7 +51,7 @@ function prefersReducedMotion() {
 }
 
 /**
- * 生成记录面板：挂在页面右上角头像菜单下，
+ * 生成记录面板：从顶栏右上角的入口按钮下方展开，
  * 调用 setupHistoryPanel() 即可接入，入口按钮需自带 id="history-button"。
  * 面板结构与样式见 history-panel.css。
  *
@@ -85,6 +85,7 @@ export function setupHistoryPanel() {
     }
     panel.classList.remove('is-closing')
     panel.classList.add('visible')
+    button.setAttribute('aria-expanded', 'true')
 
     // 搜索词和滚动位置在关闭期间都留着，重新打开回到原处
     if (searchInput && searchInput.value !== keyword) searchInput.value = keyword
@@ -98,6 +99,7 @@ export function setupHistoryPanel() {
 
   function close() {
     if (!panel.classList.contains('visible') && !panel.classList.contains('is-closing')) return
+    button.setAttribute('aria-expanded', 'false')
     savedScrollTop = list?.scrollTop || 0
     // 关闭后不再采纳还在路上的响应：它们要么属于旧的关键词，要么已经把状态刷旧了。
     // 同时放开 inFlight，重新打开时能立刻发自己的请求，不用等旧请求超时。
@@ -287,13 +289,14 @@ export function setupHistoryPanel() {
     render()
   })
 
-  /* 点面板外的空白收起：头像菜单点过来的那一下、面板内部、大图预览都不算"外面" */
+  /* 点面板外的空白收起：头像菜单点过来的那一下、面板内部、入口按钮、大图预览都不算"外面" */
   document.addEventListener('pointerdown', event => {
     if (!panel.classList.contains('visible')) return
     const target = event.target
     if (!(target instanceof Element)) return
     if (panel.contains(target)) return
     if (target.closest('#user-avatar')) return
+    if (target.closest('#history-button')) return
     if (target.closest('#history-lightbox')) return
     close()
   }, true)
