@@ -100,6 +100,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     /* 断线恢复相关的定时器必须在初始化调用之前声明，
        否则函数被提前调用时会撞上暂时性死区（TDZ）而静默失败 */
     let resumeTimer = 0
+    let resumingJobId = ''
 
     const STATUS_TEXT = {
       idle: '未生成',
@@ -4517,9 +4518,11 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     /** 判断本地是否还有未完成的生成任务，有就恢复进度并开始轮询 */
-    function resumePendingJobIfAny() {
+    function resumePendingJobIfAny(expectedJobId = '') {
       const pending = readPendingJob()
       if (!pending) return
+      if (expectedJobId && pending.jobId !== expectedJobId) return
+      if (resumingJobId === pending.jobId) return
       if (Date.now() - (pending.startedAt || 0) > 10 * 60 * 1000) {
         clearPendingJob()
         return
@@ -4536,7 +4539,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       setFreeSubmitBusy(true)
       dom.freeStatus.textContent = '检测到未完成的生成任务，正在接回…'
       freeStartedAt = pending.startedAt || Date.now()
-      freeProgressValue = Math.max(freeProgressValue, 20)
+      const elapsedMs = Math.max(0, Date.now() - freeStartedAt)
+      freeProgressValue = Math.max(freeProgressValue, estimatedFreeProgress(elapsedMs))
+      resumingJobId = pending.jobId
       // 接回时保留已有时长与进度，别把「后台仍在生成」重置成 0%
       startFreeProgress({ resume: true })
 
@@ -4567,10 +4572,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
             total > 1 && done > 0
               ? `后台仍在生成（${done}/${total} 张），完成后会自动显示`
               : '后台仍在生成，完成后会自动显示'
-          // 进度条随已用时长缓慢推进，最多 94%
-          const elapsedSec = Math.max(0, (data.elapsedMs || 0) / 1000)
-          const guess = Math.min(94, 20 + elapsedSec * 1.2)
-          if (guess > freeProgressValue) setFreeProgress(guess)
+          const elapsedMs = Math.max(0, Number(data.elapsedMs) || 0)
+          freeStartedAt = Date.now() - elapsedMs
+          advanceFreeProgress(estimatedFreeProgress(elapsedMs))
           resumeTimer = window.setTimeout(() => pollPendingJob(jobId, attempt + 1), 1800)
           return
         }
@@ -4583,9 +4587,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
               : []
         if (data.status === 'done' && resumedImages.length) {
           clearPendingJob()
-          stopFreeProgress()
           dom.freeProgressLabel.textContent = '图像已生成'
-          setFreeProgress(100)
+          completeFreeProgress()
           finishFreeCanvasAnimation()
           const applied = applyFreeGenerationImages(
             resumedImages,
@@ -4658,6 +4661,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     function finishResume() {
       window.clearTimeout(resumeTimer)
+      stopFreeProgress()
+      resumingJobId = ''
       state.freeBusy = false
       dom.freePrompt.disabled = false
       setFreeSubmitBusy(false)
@@ -5168,9 +5173,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         if (!images.length) throw new Error('接口没有返回图片地址')
         clearPendingJob()
 
-        stopFreeProgress()
+        completeFreeProgress()
         dom.freeProgressLabel.textContent = '图像已生成'
-        setFreeProgress(100)
         finishFreeCanvasAnimation()
         await sleep(320)
         const applied = applyFreeGenerationImages(
@@ -5209,7 +5213,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         if (job?.status === 'running') {
           dom.freeProgressLabel.textContent = '正在后台生成'
           dom.freeStatus.textContent = '连接中断，正在接回生成进度…'
-          window.setTimeout(() => resumePendingJobIfAny(), 1200)
+          window.setTimeout(() => resumePendingJobIfAny(jobId), 1200)
           return
         }
         if (!interrupted) clearPendingJob()
@@ -5219,7 +5223,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         if (interrupted && !pageUnloading) {
           // 网络抖动但页面还在：留个提示，稍后自动接回服务端任务
           dom.freeStatus.textContent = '连接中断，正在尝试接回生成进度…'
-          window.setTimeout(() => resumePendingJobIfAny(), 1500)
+          window.setTimeout(() => resumePendingJobIfAny(jobId), 1500)
         } else if (!interrupted) {
           dom.freeStatus.textContent = friendlyGenerationError(error.message)
         }
@@ -5941,9 +5945,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         dom.freeElapsed.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
       }, 1000)
       freeProgressTimer = window.setInterval(() => {
-        freeProgressValue += Math.max(0.25, (94 - freeProgressValue) * 0.035)
-        freeProgressValue = Math.min(94, freeProgressValue)
-        setFreeProgress(freeProgressValue)
+        const next = freeProgressValue + Math.max(0.25, (94 - freeProgressValue) * 0.035)
+        advanceFreeProgress(next)
         for (const [threshold, label] of stages) {
           if (freeProgressValue >= threshold) dom.freeProgressLabel.textContent = label
         }
@@ -5958,6 +5961,25 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     function setFreeProgress(value) {
       dom.freeProgressBar.style.width = `${Math.round(value)}%`
       freeGenAnim?.setProgress(value)
+    }
+
+    function estimatedFreeProgress(elapsedMs) {
+      const elapsedSec = Math.max(0, Number(elapsedMs) || 0) / 1000
+      return Math.min(94, 20 + elapsedSec * 1.2)
+    }
+
+    function advanceFreeProgress(value) {
+      const next = Math.max(0, Math.min(94, Number(value) || 0))
+      if (next <= freeProgressValue + 0.001) return false
+      freeProgressValue = next
+      setFreeProgress(next)
+      return true
+    }
+
+    function completeFreeProgress() {
+      stopFreeProgress()
+      freeProgressValue = 100
+      setFreeProgress(100)
     }
 
     /* ===== 启动 ===== */

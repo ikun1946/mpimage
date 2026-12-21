@@ -291,19 +291,97 @@ try {
   await clickSubmit()
   await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('1254 × 1254')`), 20_000)
 
-  // 慢任务进行中刷新：后台任务应继续，刷新后的页面要接回并显示结果
+  // 慢任务进行中刷新：进度按已用时长接回；轮询与本地推进不能互相把进度条拉回去
+  const elapsedPatch = await cdp('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const originalFetch = window.fetch.bind(window)
+      window.fetch = async (...args) => {
+        const response = await originalFetch(...args)
+        const url = String(args[0]?.url || args[0] || '')
+        if (!url.includes('/api/images/jobs/') || !response.ok) return response
+        try {
+          const data = await response.clone().json()
+          if (data?.status !== 'running' || !Number.isFinite(Number(data.elapsedMs))) return response
+          data.elapsedMs = Number(data.elapsedMs) + 50000
+          return new Response(JSON.stringify(data), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: { 'content-type': 'application/json' },
+          })
+        } catch {
+          return response
+        }
+      }
+    })()`,
+  })
+  const samplerPatch = await cdp('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      window.addEventListener('DOMContentLoaded', () => {
+        window.__resumeSamples = []
+        const timer = window.setInterval(() => {
+          const bar = document.querySelector('#free-progress-bar')
+          if (!bar) return
+          window.__resumeSamples.push({
+            target: Number.parseFloat(bar.style.width) || 0,
+            label: document.querySelector('#free-progress-label')?.textContent || '',
+          })
+        }, 80)
+        window.setTimeout(() => {
+          window.clearInterval(timer)
+          window.__resumeSamplingDone = true
+        }, 4200)
+      })
+    })()`,
+  })
   await typePrompt('SLOW_REFRESH 刷新接回测试')
   await clickSubmit()
   await new Promise(resolve => setTimeout(resolve, 800))
+  await evalJs(`(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith('moying.pendingJob.v2.')) continue
+      const pending = JSON.parse(localStorage.getItem(key))
+      if (pending?.jobId) {
+        pending.startedAt = Number(pending.startedAt || Date.now()) - 50000
+        localStorage.setItem(key, JSON.stringify(pending))
+      }
+    }
+    return true
+  })()`)
   await cdp('Page.reload', { ignoreCache: true })
   await waitForPage(
     () => evalJs(`document.querySelector('#free-status')?.textContent.includes('后台仍在生成')`),
     15_000,
   )
+  await waitForPage(() => evalJs(`window.__resumeSamplingDone === true`), 10_000)
+  const resumeProgress = await evalJs(`(() => {
+    const samples = (window.__resumeSamples || []).filter(sample => sample.target > 0)
+    const drops = []
+    for (let index = 1; index < samples.length; index += 1) {
+      if (samples[index].target < samples[index - 1].target - 0.01) {
+        drops.push({
+          from: samples[index - 1].target,
+          to: samples[index].target,
+          index,
+        })
+      }
+    }
+    return {
+      count: samples.length,
+      first: samples[0]?.target || 0,
+      last: samples.at(-1)?.target || 0,
+      drops,
+    }
+  })()`)
+  assert.ok(resumeProgress.count > 20)
+  assert.ok(resumeProgress.first >= 75, `刷新接回应从已用时长附近继续，实际从 ${resumeProgress.first}% 开始`)
+  assert.ok(resumeProgress.last >= resumeProgress.first)
+  assert.deepEqual(resumeProgress.drops, [])
   await waitForPage(
     () => evalJs(`document.querySelector('#free-status')?.textContent.includes('已接回刷新前的生成结果')`),
     30_000,
   )
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: elapsedPatch.identifier })
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: samplerPatch.identifier })
   await typePrompt('一只橘猫坐在木窗台上，水彩画风格')
 
   // 多图单视图：右上角工具栏和左右切换控件必须始终在牌堆/切图动画之上
@@ -474,6 +552,7 @@ try {
   console.log('✓ 上游回落时页面显示“分辨率未按请求生效”并弹明确提示')
   console.log('✓ 切回 Codex：明确提示不支持 1K，自动落到 auto')
   console.log('✓ Codex 自动：页面收到并显示 1254×1254')
+  console.log('✓ 生成中刷新：接回进度按时长继续且全程单调递增')
   console.log('✓ 多图单视图：右上角工具栏与切图箭头在牌堆和动画之上')
   console.log('✓ 批量入口与自由创作使用同一套分辨率白名单')
   console.log('✓ 批量生成 16:9 1K：上游收到 size=16:9、resolution=1K，页面显示 1024×576')
