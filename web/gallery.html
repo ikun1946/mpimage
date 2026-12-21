@@ -44,7 +44,7 @@
     <section class="gallery-hero" aria-labelledby="gallery-title">
       <div>
         <p class="gallery-kicker">全部生成作品</p>
-        <h1 id="gallery-title">生成画廊</h1>
+        <h1 id="gallery-title" tabindex="-1">生成画廊</h1>
         <p class="gallery-description">所有已登录用户都可以查看生成图片、阅读提示词并下载原始文件。原始图片保持原有格式、尺寸和字节内容。</p>
       </div>
       <div class="gallery-stats" id="gallery-stats" aria-live="polite">
@@ -85,6 +85,11 @@
       <button class="button primary" id="gallery-more" type="button" hidden>加载更多</button>
     </div>
   </main>
+
+  <button class="button secondary gallery-to-top" id="gallery-to-top" type="button" aria-label="回到顶部" title="回到顶部" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
+    <span>顶部</span>
+  </button>
 
   <div class="gallery-modal" id="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-modal-title" hidden>
     <div class="gallery-modal-backdrop" data-gallery-close></div>

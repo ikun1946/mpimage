@@ -149,12 +149,14 @@ try {
     categoryText: document.querySelector('#gallery-categories')?.textContent || '',
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
     hasHorizontalOverflow: document.documentElement.scrollWidth - window.innerWidth,
+    toTopHidden: document.querySelector('#gallery-to-top').hidden,
   }))()`)
   assert.equal(shell.title, '生成画廊')
   assert.equal(shell.total, '1')
   assert.equal(shell.cards, 1)
   assert.match(shell.categoryText, /场景环境/)
   assert.equal(shell.overflow, false)
+  assert.equal(shell.toTopHidden, true)
 
   await evalJs(`document.querySelector('.gallery-card').click(); true`)
   await waitForPage(() => evalJs(`!document.querySelector('#gallery-modal').hidden`))
@@ -168,6 +170,7 @@ try {
     modalColumns: getComputedStyle(document.querySelector('.gallery-modal-panel')).gridTemplateColumns,
     thumbSrc: document.querySelector('.gallery-card img').getAttribute('src'),
     imageSrc: document.querySelector('#gallery-modal-image').getAttribute('src'),
+    toTopHidden: document.querySelector('#gallery-to-top').hidden,
   }))()`)
   assert.equal(detail.title, '画廊测试图')
   assert.match(detail.prompt, /画廊页面测试提示词/)
@@ -176,6 +179,7 @@ try {
   assert.match(detail.download, /\/api\/gallery\/images\/.+\/download$/)
   assert.match(detail.thumbSrc, /\/thumbnail\?size=320$/)
   assert.match(detail.imageSrc, /\/file$/)
+  assert.equal(detail.toTopHidden, true)
   await screenshot('gallery-detail')
 
   const download = await evalJs(`fetch(document.querySelector('#gallery-download').href).then(async response => ({
@@ -190,6 +194,34 @@ try {
   await evalJs(`document.querySelector('#gallery-modal-close').click(); true`)
   await waitForPage(() => evalJs(`document.querySelector('#gallery-modal').hidden`))
   await screenshot('gallery-desktop')
+
+  await evalJs(`(() => {
+    document.body.style.paddingBottom = '1800px'
+    window.scrollTo(0, 1200)
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`!document.querySelector('#gallery-to-top').hidden`))
+  const toTop = await evalJs(`(() => {
+    const button = document.querySelector('#gallery-to-top')
+    const rect = button.getBoundingClientRect()
+    return {
+      tag: button.tagName,
+      label: button.getAttribute('aria-label'),
+      text: button.textContent.trim(),
+      right: document.documentElement.clientWidth - rect.right,
+      bottom: innerHeight - rect.bottom,
+      visible: !button.hidden,
+    }
+  })()`)
+  assert.equal(toTop.tag, 'BUTTON')
+  assert.equal(toTop.label, '回到顶部')
+  assert.equal(toTop.text, '顶部')
+  assert.ok(toTop.right >= 14 && toTop.right <= 24, `按钮右侧距离异常：${JSON.stringify(toTop)}`)
+  assert.ok(toTop.bottom >= 18 && toTop.bottom <= 24, `按钮底部距离异常：${JSON.stringify(toTop)}`)
+  await screenshot('gallery-to-top')
+  await evalJs(`document.querySelector('#gallery-to-top').click(); true`)
+  await waitForPage(() => evalJs(`window.scrollY <= 1 && document.querySelector('#gallery-to-top').hidden`))
+  await evalJs(`document.body.style.paddingBottom = ''; window.scrollTo(0, 0); true`)
 
   await evalJs(`(() => {
     const input = document.querySelector('#gallery-search')
@@ -221,6 +253,28 @@ try {
   assert.ok(mobile.overflow <= 1, `移动端横向溢出 ${mobile.overflow}`)
   assert.ok(mobile.bodyOverflow <= 1, `移动端 body 横向溢出 ${mobile.bodyOverflow}`)
   await screenshot('gallery-mobile')
+  await evalJs(`(() => {
+    document.body.style.paddingBottom = '1200px'
+    window.scrollTo(0, 900)
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`!document.querySelector('#gallery-to-top').hidden`))
+  const mobileToTop = await evalJs(`(() => {
+    const button = document.querySelector('#gallery-to-top')
+    const rect = button.getBoundingClientRect()
+    return {
+      right: document.documentElement.clientWidth - rect.right,
+      bottom: innerHeight - rect.bottom,
+      left: rect.left,
+      top: rect.top,
+    }
+  })()`)
+  assert.ok(mobileToTop.right >= 13 && mobileToTop.right <= 15, JSON.stringify(mobileToTop))
+  assert.ok(mobileToTop.bottom >= 17 && mobileToTop.bottom <= 19, JSON.stringify(mobileToTop))
+  assert.ok(mobileToTop.left >= 0 && mobileToTop.top >= 0)
+  await evalJs(`document.querySelector('#gallery-to-top').click(); true`)
+  await waitForPage(() => evalJs(`window.scrollY <= 1 && document.querySelector('#gallery-to-top').hidden`))
+  await evalJs(`document.body.style.paddingBottom = ''; true`)
   await evalJs(`document.querySelector('.gallery-card').click(); true`)
   await waitForPage(() => evalJs(`!document.querySelector('#gallery-modal').hidden`))
   const mobileModal = await evalJs(`(() => {
@@ -240,6 +294,7 @@ try {
   console.log('✓ 画廊页面：分类、总数、卡片和搜索空态正常')
   console.log('✓ 图片详情：原图、提示词、分类、下载与原文件字节一致')
   console.log('✓ 缩略图：卡片使用独立缩略图地址')
+  console.log('✓ 回到顶部：滚动后显示，点击平滑回到页首并自动隐藏')
   console.log('✓ 响应式：390px 下无横向溢出，详情使用单列布局')
   console.log(`界面截图：${OUT}`)
 } finally {

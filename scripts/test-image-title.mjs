@@ -10,12 +10,16 @@ import { deflateSync } from 'node:zlib'
 
 import {
   fallbackImageTitle,
+  generateImageTitle,
+  IMAGE_TITLE_MAX_CHARS,
   isUsableImageTitle,
+  sanitizeImageTitle,
 } from '../server/dist/app/products/images/image-title.js'
 import {
   SettingsStore,
   TITLE_MODEL_DISABLED,
 } from '../server/dist/app/control/settings-store.js'
+import { shortPromptTitle } from '../web/src/lib/image-title.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PASSWORD = 'title-test-password'
@@ -27,10 +31,49 @@ assert.equal(fallbackImageTitle(facePrompt), '面部调整')
 assert.equal(fallbackImageTitle('将图1的人物服装换成图2的人物服装，人物脸型和五官保持不变'), '服装调整')
 assert.equal(fallbackImageTitle('按以下提示词修改图片光影，场景不要过于暗'), '光影调整')
 assert.equal(fallbackImageTitle('月下的白鹿站在雪地里，冷蓝色调，电影感光影'), '月下白鹿')
+assert.equal(IMAGE_TITLE_MAX_CHARS, 8)
+assert.equal([...sanitizeImageTitle('一二三四五六七八九十')].join(''), '一二三四五六七八')
 
-for (const bad of ['不变', '其他不变', '五官保持不变', '图一面部五官', '按以下提示词修改']) {
+const summaryCases = [
+  [
+    '一位古风美女独立在江南园林的水榭回廊间，乌黑长发挽成高髻，身着浅色广袖齐胸襦裙',
+    '江南古风美女',
+  ],
+  [
+    '角色服装设计二视图设定稿，白色无缝背景，左右并排两个完全相同的白色素模人形，左侧正面全身，右侧背面全身',
+    '服装二视图',
+  ],
+  [
+    '给我设计一套女性的仙侠厨娘装，要求抚媚性感，3d写实cg动漫风，电影质感',
+    '仙侠厨娘装',
+  ],
+  ['角色名称：顾老太太\n基本信息：女，老年（约70—80岁），顾家老夫人', '顾老太太'],
+  ['古风少女手持长剑独立于庭院，浅色衣裙，柔和光线', '古风少女持剑'],
+  ['白色无缝纯色背景，画面为一位古风仙侠世界观的大师兄脸部特写，正面略偏的机位', '仙侠大师兄'],
+  ['原创异世界武器，白色泰拉石战镰，哥布林十夫长所持有', '泰拉石战镰'],
+  ['一整套男性修仙角色服装彩色二视图设定稿，纯白色无缝背景', '修仙男装二视图'],
+]
+for (const [prompt, expected] of summaryCases) {
+  assert.equal(fallbackImageTitle(prompt), expected, `服务端标题兜底不符合预期：${expected}`)
+  assert.equal(shortPromptTitle(prompt), expected, `客户端旧记录兜底不符合预期：${expected}`)
+  assert.ok([...expected].length <= 8)
+}
+
+for (const bad of [
+  '不变', '其他不变', '五官保持不变', '图一面部五官', '按以下提示词修改',
+  '给我设计一套女', '根据两张参考图', '白色无缝纯色', '基本信息女', '中性表情',
+  '角色服装设计二', '高质量', '3D CG', '169',
+]) {
   assert.equal(isUsableImageTitle(bad, facePrompt), false, `不应接受标题：${bad}`)
 }
+for (const good of ['江南古风美女', '服装二视图', '仙侠厨娘装', '顾老太太', '泰拉石战镰', '修仙男装二视图']) {
+  assert.equal(isUsableImageTitle(good, '角色服装备选方案，白色无缝背景，人物设定稿'), true, `应接受标题：${good}`)
+}
+assert.equal(
+  isUsableImageTitle('古风少女手持长', '古风少女手持长剑独立于庭院'),
+  false,
+  '提示词前缀截断不能作为标题',
+)
 
 const panelHtml = readFileSync(join(ROOT, 'desktop', 'panel.html'), 'utf8')
 assert.match(panelHtml, /关闭（不调用 AI 命名）/)
@@ -50,10 +93,14 @@ try {
 
 console.log('✓ 标题兜底：改图提示词不再切成“不变”等操作说明')
 console.log('✓ 标题校验：拒绝“其他不变 / 五官保持不变 / 图一面部五官”等伪标题')
+console.log('✓ 标题概括：从整段提示词提炼主体与关键细节，统一限制在 8 个汉字以内')
+console.log('✓ 模型重试：模型输出提示词前缀时触发第二次命名并返回概括标题')
 console.log('✓ 标题模型：关闭状态可持久化，且不会返回可调用的模型 ID')
 console.log('✓ 后台下拉：已提供“关闭（不调用 AI 命名）”选项')
 
 let chatCalls = 0
+const chatReplies = []
+const chatInputs = []
 const mock = createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/v1/models') {
     response.writeHead(200, { 'content-type': 'application/json' })
@@ -83,10 +130,14 @@ const mock = createServer(async (request, response) => {
   }
   if (request.method === 'POST' && request.url === '/v1/chat/completions') {
     chatCalls += 1
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+    chatInputs.push(String(payload.messages?.[1]?.content || ''))
     response.writeHead(200, { 'content-type': 'application/json' })
     response.end(JSON.stringify({
       model: 'mock-title-model',
-      choices: [{ message: { content: '优雅标题' } }],
+      choices: [{ message: { content: chatReplies.shift() || '优雅标题' } }],
       usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
     }))
     return
@@ -95,6 +146,27 @@ const mock = createServer(async (request, response) => {
 })
 await new Promise(resolve => mock.listen(0, '127.0.0.1', resolve))
 const mockBase = `http://127.0.0.1:${mock.address().port}`
+
+chatReplies.push('古风少女手持长', '古风少女持剑')
+const repairedTitle = await generateImageTitle(
+  { baseUrl: mockBase, model: 'mock-title-model' },
+  '古风少女手持长剑独立于庭院，浅色衣裙，柔和光线',
+)
+assert.equal(repairedTitle, '古风少女持剑', '模型截取提示词前缀后应触发纠正重试')
+assert.equal(chatCalls, 2)
+assert.match(chatInputs[1] || '', /上一个不合格名字：古风少女手持长/)
+
+chatCalls = 0
+chatInputs.length = 0
+chatReplies.push('古风少女持剑')
+const longTitle = await generateImageTitle(
+  { baseUrl: mockBase, model: 'mock-title-model' },
+  `${'画面前置说明'.repeat(260)}\n古风少女手持长剑独立于庭院`,
+)
+assert.equal(longTitle, '古风少女持剑')
+assert.equal(chatCalls, 1)
+assert.match(chatInputs[0] || '', /古风少女手持长剑独立于庭院/, '长提示词不能只截取开头 1200 字')
+chatCalls = 0
 
 const runDir = await mkdtemp(join(tmpdir(), 'huajing-title-api-'))
 const port = await freePort()

@@ -5,6 +5,7 @@ import { escapeAttr, escapeHtml, formatDateTime } from '../lib/dom.js'
 const dom = {
   userName: document.querySelector('#gallery-user-name'),
   logout: document.querySelector('#gallery-logout'),
+  title: document.querySelector('#gallery-title'),
   total: document.querySelector('#gallery-total'),
   classified: document.querySelector('#gallery-classified'),
   pending: document.querySelector('#gallery-pending'),
@@ -26,6 +27,7 @@ const dom = {
   copyPrompt: document.querySelector('#gallery-copy-prompt'),
   download: document.querySelector('#gallery-download'),
   modalClose: document.querySelector('#gallery-modal-close'),
+  toTop: document.querySelector('#gallery-to-top'),
   toast: document.querySelector('#gallery-toast'),
 }
 
@@ -42,6 +44,7 @@ const state = {
   current: null,
   modalHandle: null,
   toastTimer: 0,
+  scrollTicking: false,
 }
 
 const SOURCE_LABELS = {
@@ -66,6 +69,7 @@ async function boot() {
   }
   dom.userName.textContent = user.displayName || user.username
   wireEvents()
+  syncToTopVisibility()
   await Promise.all([loadCategories(), loadStatus()])
   await loadImages(true)
 }
@@ -111,6 +115,10 @@ function wireEvents() {
     if (event.target.closest('[data-gallery-close]')) closeDetail()
   })
   dom.copyPrompt.addEventListener('click', () => { void copyPrompt() })
+  dom.toTop.addEventListener('click', scrollToTop)
+  window.addEventListener('scroll', scheduleToTopSync, { passive: true })
+  window.addEventListener('resize', scheduleToTopSync, { passive: true })
+  window.addEventListener('pageshow', syncToTopVisibility)
 }
 
 async function loadCategories() {
@@ -254,6 +262,7 @@ function openDetail(item, opener) {
   dom.download.href = item.downloadUrl
   dom.download.setAttribute('download', '')
   dom.modal.hidden = false
+  syncToTopVisibility()
   state.modalHandle?.release()
   state.modalHandle = activateOverlay(dom.modal, {
     onRequestClose: closeDetail,
@@ -268,6 +277,28 @@ function closeDetail() {
   state.modalHandle = null
   dom.modal.hidden = true
   dom.modalImage.removeAttribute('src')
+  syncToTopVisibility()
+}
+
+function scheduleToTopSync() {
+  if (state.scrollTicking) return
+  state.scrollTicking = true
+  window.requestAnimationFrame(() => {
+    state.scrollTicking = false
+    syncToTopVisibility()
+  })
+}
+
+function syncToTopVisibility() {
+  if (!dom.toTop) return
+  const threshold = Math.max(480, window.innerHeight * 0.6)
+  dom.toTop.hidden = !dom.modal.hidden || window.scrollY < threshold
+}
+
+function scrollToTop() {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+  dom.title?.focus({ preventScroll: true })
 }
 
 async function copyPrompt() {

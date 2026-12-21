@@ -59,6 +59,7 @@ import { HISTORY_LIMIT, assetFilename, assetHistory, primaryEntry, primaryFilena
 import { markAiBusyStill, startAiBusy } from '../lib/ai-busy.js'
 import { mountGenerationAnimation, pickGenerationVariant } from '../lib/generation-anim.js'
 import { activateOverlay } from '../lib/overlay.js'
+import { shortPromptTitle } from '../lib/image-title.js'
 import { ratioOptions } from '../lib/ratio.js'
 import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
@@ -5239,23 +5240,19 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     /* ===== 拼图结果墙 ===== */
 
-    /** 提示词兜底短名：取第一个短句，去标点，硬性 7 个字 */
     function freeCollageShortTitle(text) {
-      const first = String(text || '')
-        .split(/[，,。；;\n]/)
-        .map(part => part.trim())
-        .find(Boolean) || ''
-      const clean = first.replace(/[《》「」『』【】（）()"'“”‘’<>，。！？、；：,.!?;:\s]/g, '')
-      return [...clean].slice(0, 7).join('') || '未命名'
+      return shortPromptTitle(text)
     }
 
-    /** 优先用服务端生成的短名；老记录（自由创作-时间戳）退回提示词短句 */
+    /** 优先用服务端生成的短名；老记录（自由创作-时间戳）按提示词内容重新概括 */
     function freeCollageTitle(entry) {
       const name = String(entry?.name || '').trim()
       const looksAuto = /^自由创作[-_\s]?\d/.test(name)
       const chosen = name && !looksAuto ? name : freeCollageShortTitle(entry?.prompt || '')
-      // 不论新旧记录，卡片名一律不超过 7 个字
-      return [...chosen].slice(0, 7).join('') || '未命名'
+      const marker = chosen.match(/(?:[①-⑩]|\(\d+\))$/)?.[0] || ''
+      const base = marker ? chosen.slice(0, -marker.length) : chosen
+      const maxChars = /\p{Script=Han}/u.test(base) ? 8 : 16
+      return `${[...base].slice(0, maxChars).join('')}${marker}` || '未命名'
     }
 
     function freeCollageItemFromEntry(entry) {
