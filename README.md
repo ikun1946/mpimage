@@ -428,6 +428,18 @@ POST /api/shutdown    优雅退出：补写流量、关日志流后退出
                       服务端未配置令牌时不注册此接口）
 GET  /api/queue       生图闸门状态：{ busy, active, limit, waiting }
 GET  /api/files/*     生成图片（支持 类别/文件名 与旧版 UUID 两种形式）
+GET  /api/gallery/images  共享画廊图片列表（游标分页、搜索、分类/来源筛选）
+GET  /api/gallery/images/:id  图片详情与完整提示词
+GET  /api/gallery/images/:id/file  原始图片，所有已登录账号可访问
+GET  /api/gallery/images/:id/thumbnail  独立 WebP 缩略图
+GET  /api/gallery/images/:id/download  原文件下载
+GET  /api/gallery/categories  分类目录与数量
+GET  /api/gallery/status      索引与分类状态
+GET  /api/admin/gallery/settings  管理员：分类配置、状态与统计
+PUT  /api/admin/gallery/settings  管理员：保存分类模型、思考等级、阈值与批量参数
+POST /api/admin/gallery/classifier/test  管理员：用最近一张图片验证分类模型
+POST /api/admin/gallery/classify  管理员：整理未分类或全部重新分类
+POST /api/admin/gallery/reindex  管理员：重新扫描本机生成图片目录
 GET  /api/history     当前账号的生成记录（提示词、耗时、画幅、像素、图片地址、token 用量）
 
 GET    /api/projects            项目列表（仅当前账号自己的）{ projects, activeProjectId }
@@ -888,6 +900,17 @@ generated/    图片文件
   （正在理解画面 → 搭建构图 → 细化光影 → 完成渲染 → 接收图像 → 即将完成），
   排队中的资产显示队列位置，等待时进度条为空但可见。上游生图没有进度回调，
   这里的百分比是按阶段推进的模拟值，完成后会跳到 100%。
+
+## 生成画廊与自动分类
+
+- 生成图片会登记为独立 `imageId`，提示词、模型、尺寸、来源、分类结果和当前磁盘路径写入 `data/gallery.db`（SQLite 文件格式）。旧路径保存在别名表中，图片移动后项目、历史记录、旧书签和提示词改写仍可通过原地址访问。
+- 桌面控制台「画廊自动分类」可以选择服务端分类模型、未分类触发数量、每批处理数量、最低置信度，以及是否只在本机没有生图任务时运行。分类模型来自当前上游模型目录，优先使用明确声明支持图片输入的模型。
+- 新图片先进入待分类状态。未分类数量达到阈值后，后台只处理未分类图片；低置信度或无效结果进入 `review/未分类`，原文件保持可访问。分类成功后文件移动到 `generated/gallery/<分类ID>/<年月>/<名称>-<短ID>.<扩展名>`。
+- 分类移动带有 `storage_moves` 日志、旧路径别名和启动恢复逻辑。缩略图存放在 `data/gallery-cache/thumbnails`，以 `imageId` 命名，原图移动时无需迁移缩略图。
+- 画廊页面 `/gallery.html` 对所有已登录账号开放，可以按分类、来源和提示词搜索，查看完整提示词并下载原始文件；未登录请求返回 401。`参考图/`、`参考图-待审核/` 和捏脸内置素材不会进入共享画廊。
+- 提示词优化模型、卡片标题模型和画廊分类模型均可设置思考等级。桌面控制台只显示当前模型在 `reasoning_levels` / `supported_reasoning_levels` 中显式声明的等级，实际调用时通过 `reasoning.effort` 传给上游；未声明可选等级或未选择等级时不额外发送思考参数。
+- 模型能力只读取上游显式字段：`capabilities.vision`、数组或对象形式的 `modalities` / `input_modalities`，以及 `capabilities.reasoning` 或顶层 `reasoning` / `reasoning_levels` / `supported_reasoning_levels`。未声明能力时保持未知，不按模型名称推断。
+- 端到端验证：`npm run test:gallery`（登记、阈值、移动、旧路径兼容、共享访问、提示词与下载），`npm run test:gallery:ui`（画廊列表、详情、搜索、缩略图和移动端布局），`npm run test:reasoning:ui`（模型切换后的思考等级选项），`npm run test:packaged`（解压目录版运行、SQLite、WASM 与原生缩略图依赖）。
 
 ## 环境变量
 

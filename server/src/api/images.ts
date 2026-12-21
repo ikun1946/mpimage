@@ -42,13 +42,17 @@ import {
 } from '../app/control/image-resolution-capabilities.js'
 import { requireAuth } from './auth.js'
 import { isLoopbackAddress } from './update.js'
+import type { GalleryStore } from '../app/products/gallery/gallery-store.js'
+import { sha256 } from '../app/products/gallery/gallery-media.js'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** 一张生成好的图片（自由创作一次可生成 1-4 张） */
 interface GeneratedImageInfo {
   id: string
+  imageId?: string
   imageUrl: string
+  galleryUrl?: string
   /** 服务端按提示词生成的短名（拼图卡片左下角） */
   name: string
   model: string
@@ -128,6 +132,8 @@ export function registerImageRoutes(
     usage: UsageStore
     quotas: QuotaStore
     settings: SettingsStore
+    gallery?: GalleryStore
+    onGalleryImageRegistered?: () => void
     /** 实时监控（可选）：记录每个请求的阶段耗时 */
     monitor?: RealtimeMonitor
     /** 请求日志：成功失败都留档，管理端可逐条查看 */
@@ -386,6 +392,7 @@ export function registerImageRoutes(
           {
             baseUrl: await deps.settings.getBaseUrl(),
             model: await deps.settings.getTitleModel(),
+            reasoningEffort: deps.settings.getTitleReasoningEffort(),
           },
           titleSource,
         )
@@ -591,6 +598,7 @@ export function registerImageRoutes(
             size,
             resolutionCheck,
             tokens: upstream.tokens,
+            sha256: sha256(upstream.buffer),
           }
         } catch (error) {
           deps.monitor?.imageMetric(callId, index, 'image_total_ms', Date.now() - imageStartedAt)
@@ -646,7 +654,7 @@ export function registerImageRoutes(
       const height = generated.size?.height ?? ratio.nativeHeight
 
       // 记录每一张的生图归属与详情，供生成记录与管理端统计
-      await deps.usage.record({
+      const usageEntry = await deps.usage.record({
         userId: auth.userId,
         username: auth.username,
         displayName: auth.displayName,
@@ -682,6 +690,39 @@ export function registerImageRoutes(
         tokensOutput: generated.tokens.outputTokens,
         tokensSource: generated.tokens.source,
       })
+      let galleryId = ''
+      if (deps.gallery) {
+        try {
+          const extension = generated.stored.relativePath.split('.').pop() || typeExtension(generated.mimeType)
+          const registered = await deps.gallery.registerImage({
+            ownerId: auth.userId,
+            ownerName: auth.displayName || auth.username,
+            source,
+            originalName: assetName || imageName,
+            displayName: imageName,
+            prompt,
+            model: generated.model,
+            assetCategory: category,
+            ratio: ratio.id,
+            resolution,
+            width,
+            height,
+            bytes: generated.stored.bytes,
+            mimeType: generated.mimeType,
+            extension,
+            sha256: generated.sha256,
+            storagePath: generated.stored.relativePath,
+            originalPath: generated.stored.relativePath,
+            usageId: usageEntry.id,
+            batchId: jobId,
+            createdAt: usageEntry.createdAt,
+          })
+          galleryId = registered.id
+          deps.onGalleryImageRegistered?.()
+        } catch (error) {
+          request.log.warn(error, '图片登记到画廊失败，保留原始生成文件')
+        }
+      }
 
       // 审计：谁、什么时候、生成了什么、花了多少
       auditLog(request.log, 'info', 'image.generate', auth, '生图成功', {
@@ -726,6 +767,7 @@ export function registerImageRoutes(
 
       payloads.push({
         id: generated.stored.id,
+        ...(galleryId ? { imageId: galleryId, galleryUrl: `/api/gallery/images/${galleryId}` } : {}),
         imageUrl: buildFileUrl(request, generated.stored.relativePath),
         name: imageName,
         model: generated.model,
@@ -911,4 +953,10 @@ export function registerImageRoutes(
       releaseSlot(auth.userId, imageCount)
     }
   })
+}
+
+function typeExtension(mimeType: string): string {
+  if (mimeType === 'image/jpeg') return 'jpg'
+  if (mimeType === 'image/webp') return 'webp'
+  return 'png'
 }

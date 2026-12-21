@@ -135,7 +135,9 @@ async function requestObservations(
         ],
       },
     ],
-    maxTokens: 700,
+    maxTokens: options.reasoningEffort && options.reasoningEffort !== 'none'
+      ? 1200
+      : 700,
     // 观察要的是稳定可解析的 JSON，温度压到最低
     temperature: 0.2,
   })

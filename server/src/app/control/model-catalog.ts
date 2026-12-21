@@ -9,7 +9,12 @@ import { ApiError } from '../platform/errors.js'
 export interface ModelInfo {
   id: string
   label: string
-  capabilities: { text: boolean | null; vision: boolean | null }
+  capabilities: {
+    text: boolean | null
+    vision: boolean | null
+    reasoning: boolean | null
+    reasoningLevels: string[]
+  }
 }
 
 export interface ModelCatalogResult {
@@ -167,7 +172,7 @@ function parseModels(payload: unknown): ModelInfo[] {
 /**
  * 只看显式字段：
  * - capabilities.vision 是布尔就用它（最明确的声明）；
- * - 否则看 modalities / input_modalities / architecture.input_modalities 有没有 image；
+ * - 否则看 modalities / input_modalities 数组或对象里的 input，以及 architecture.input_modalities 有没有 image；
  * - text 同理看这些列表有没有 text。
  * 三个来源都没有，就返回 null，交给界面显示「未知」。
  */
@@ -181,8 +186,74 @@ function readCapabilities(record: Record<string, unknown>): ModelInfo['capabilit
   }
 
   const text = lists.length > 0 ? lists.some(list => list.includes('text')) : null
+  const reasoningLevels = readReasoningLevels(record)
+  const reasoningFlag = readReasoningFlag(record)
+  const reasoning = reasoningFlag === false
+    ? false
+    : reasoningFlag === true || reasoningLevels.length > 0
+      ? true
+      : null
 
-  return { text, vision }
+  return {
+    text,
+    vision,
+    reasoning,
+    reasoningLevels: reasoningFlag === false ? [] : reasoningLevels,
+  }
+}
+
+function readReasoningFlag(record: Record<string, unknown>): boolean | null {
+  const capabilities = record.capabilities
+  if (capabilities && typeof capabilities === 'object') {
+    const flag = (capabilities as { reasoning?: unknown }).reasoning
+    if (typeof flag === 'boolean') return flag
+  }
+  if (typeof record.reasoning === 'boolean') return record.reasoning
+  if (record.reasoning && typeof record.reasoning === 'object') return true
+  return null
+}
+
+function readReasoningLevels(record: Record<string, unknown>): string[] {
+  const levels: string[] = []
+  const append = (value: unknown): void => {
+    if (!Array.isArray(value)) return
+    for (const item of value) {
+      let level = ''
+      if (typeof item === 'string') level = item
+      else if (item && typeof item === 'object') {
+        const entry = item as Record<string, unknown>
+        level = textValue(entry.effort) || textValue(entry.level) || textValue(entry.value) || textValue(entry.id)
+      }
+      const normalized = level.trim().toLowerCase()
+      if (normalized && normalized.length <= 32 && !levels.includes(normalized)) levels.push(normalized)
+    }
+  }
+
+  append(record.supported_reasoning_levels)
+  append(record.reasoning_levels)
+  append(record.supportedReasoningLevels)
+  append(record.reasoningLevels)
+  const capabilities = record.capabilities
+  if (capabilities && typeof capabilities === 'object') {
+    append((capabilities as Record<string, unknown>).supported_reasoning_levels)
+    append((capabilities as Record<string, unknown>).reasoning_levels)
+    append((capabilities as Record<string, unknown>).reasoningLevels)
+    const capabilityReasoning = (capabilities as Record<string, unknown>).reasoning
+    if (capabilityReasoning && typeof capabilityReasoning === 'object') {
+      append((capabilityReasoning as Record<string, unknown>).supported_levels)
+      append((capabilityReasoning as Record<string, unknown>).levels)
+    }
+  }
+  const reasoning = record.reasoning
+  if (reasoning && typeof reasoning === 'object') {
+    append((reasoning as Record<string, unknown>).supported_levels)
+    append((reasoning as Record<string, unknown>).levels)
+  }
+  return levels
+}
+
+function textValue(value: unknown): string {
+  return typeof value === 'string' ? value : ''
 }
 
 function readVisionFlag(record: Record<string, unknown>): boolean | null {
@@ -197,8 +268,14 @@ function collectModalities(record: Record<string, unknown>): string[][] {
   const lists: string[][] = []
 
   const push = (value: unknown): void => {
-    if (!Array.isArray(value)) return
-    lists.push(value.filter((item): item is string => typeof item === 'string').map(item => item.toLowerCase()))
+    if (Array.isArray(value)) {
+      lists.push(value.filter((item): item is string => typeof item === 'string').map(item => item.toLowerCase()))
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    const modalities = value as Record<string, unknown>
+    push(modalities.input)
+    push(modalities.input_modalities)
   }
 
   push(record.modalities)

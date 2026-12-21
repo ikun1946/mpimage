@@ -11,6 +11,7 @@ const TITLE_TIMEOUT_MS = 12_000
 export interface ImageTitleOptions {
   baseUrl: string
   model: string
+  reasoningEffort?: string
 }
 
 const TITLE_SYSTEM_PROMPT = [
@@ -325,7 +326,12 @@ export async function generateImageTitle(
     const remaining = deadline - Date.now()
     if (remaining < 2_500) return null
     const result = await callChatCompletion(
-      { baseUrl: options.baseUrl, model: options.model, timeoutMs: Math.min(TITLE_TIMEOUT_MS, remaining) },
+      {
+        baseUrl: options.baseUrl,
+        model: options.model,
+        timeoutMs: Math.min(TITLE_TIMEOUT_MS, remaining),
+        reasoningEffort: options.reasoningEffort,
+      },
       {
         messages: [
           { role: 'system', content: systemPrompt },
@@ -334,7 +340,7 @@ export async function generateImageTitle(
             content: `提示词：${source.slice(0, 1200)}\n\n${extra || '请只输出 2 到 6 个汉字的短名，不要标点和解释。'}`,
           },
         ],
-        maxTokens: 24,
+        maxTokens: options.reasoningEffort && options.reasoningEffort !== 'none' ? 512 : 24,
         temperature: 0.5,
       },
     )

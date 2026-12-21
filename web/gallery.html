@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>画境 · 生成画廊</title>
+  <script>
+    ;(function () {
+      try {
+        var pref = localStorage.getItem('huajing-theme') || 'system'
+        var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      } catch (_) {}
+    })()
+  </script>
+  <link rel="stylesheet" href="/src/ui/tokens.css">
+  <link rel="stylesheet" href="/src/ui/base.css">
+  <link rel="stylesheet" href="/src/ui/components.css">
+  <link rel="stylesheet" href="/src/gallery/gallery.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23365445'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='%23fffdf8' font-family='serif'%3E境%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="gallery-header">
+    <a class="gallery-brand" href="/batch.html" aria-label="返回画境工作台">
+      <span class="gallery-brand-mark" aria-hidden="true">境</span>
+      <span class="gallery-brand-copy">
+        <strong>画境</strong>
+        <span>生成画廊</span>
+      </span>
+    </a>
+    <nav class="gallery-nav" aria-label="主导航">
+      <a href="/batch.html">创作工作台</a>
+      <a href="/face.html">捏脸</a>
+      <a class="is-active" href="/gallery.html" aria-current="page">画廊</a>
+    </nav>
+    <div class="gallery-user">
+      <span id="gallery-user-name">—</span>
+      <button class="button secondary mini" id="gallery-logout" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="gallery-shell">
+    <section class="gallery-hero" aria-labelledby="gallery-title">
+      <div>
+        <p class="gallery-kicker">全部生成作品</p>
+        <h1 id="gallery-title">生成画廊</h1>
+        <p class="gallery-description">所有已登录用户都可以查看生成图片、阅读提示词并下载原始文件。原始图片保持原有格式、尺寸和字节内容。</p>
+      </div>
+      <div class="gallery-stats" id="gallery-stats" aria-live="polite">
+        <div><strong id="gallery-total">—</strong><span>全部图片</span></div>
+        <div><strong id="gallery-classified">—</strong><span>已分类</span></div>
+        <div><strong id="gallery-pending">—</strong><span>待分类</span></div>
+      </div>
+    </section>
+
+    <section class="gallery-toolbar" aria-label="筛选与搜索">
+      <label class="gallery-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16.5 16.5 4 4"></path></svg>
+        <input id="gallery-search" type="search" placeholder="搜索名称、提示词或模型…" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="gallery-select">
+        <span>来源</span>
+        <select id="gallery-source">
+          <option value="">全部来源</option>
+          <option value="batch">资产批量</option>
+          <option value="free">自由创作</option>
+          <option value="studio">单张创作</option>
+          <option value="face">角色参考</option>
+          <option value="gallery">历史导入</option>
+        </select>
+      </label>
+      <button class="button secondary" id="gallery-refresh" type="button">刷新</button>
+    </section>
+
+    <section class="gallery-categories" id="gallery-categories" aria-label="图片分类"></section>
+    <p class="gallery-progress" id="gallery-progress" role="status" aria-live="polite"></p>
+
+    <section class="gallery-grid" id="gallery-grid" aria-live="polite"></section>
+    <div class="gallery-empty" id="gallery-empty" hidden>
+      <strong>还没有符合条件的图片</strong>
+      <span>调整搜索词或分类筛选后再试。</span>
+    </div>
+    <div class="gallery-more">
+      <button class="button primary" id="gallery-more" type="button" hidden>加载更多</button>
+    </div>
+  </main>
+
+  <div class="gallery-modal" id="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-modal-title" hidden>
+    <div class="gallery-modal-backdrop" data-gallery-close></div>
+    <article class="gallery-modal-panel">
+      <button class="gallery-modal-close" type="button" data-gallery-close aria-label="关闭图片详情">×</button>
+      <div class="gallery-modal-image">
+        <img id="gallery-modal-image" alt="">
+      </div>
+      <div class="gallery-modal-info">
+        <header>
+          <p class="gallery-modal-category" id="gallery-modal-category"></p>
+          <h2 id="gallery-modal-title"></h2>
+          <p class="gallery-modal-meta" id="gallery-modal-meta"></p>
+        </header>
+        <div class="gallery-modal-tags" id="gallery-modal-tags"></div>
+        <section class="gallery-prompt-block">
+          <div class="gallery-prompt-head">
+            <h3>提示词</h3>
+            <button class="button secondary mini" id="gallery-copy-prompt" type="button">复制提示词</button>
+          </div>
+          <pre class="gallery-prompt" id="gallery-modal-prompt"></pre>
+        </section>
+        <footer class="gallery-modal-actions">
+          <button class="button secondary" id="gallery-modal-close" type="button">关闭</button>
+          <a class="button primary" id="gallery-download" href="#" download>下载原图</a>
+        </footer>
+      </div>
+    </article>
+  </div>
+
+  <div class="gallery-toast" id="gallery-toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/gallery/main.js"></script>
+</body>
+</html>

@@ -12,6 +12,7 @@ import {
   type ReferenceImage,
 } from '../app/products/images/reference-images.js'
 import type { SettingsStore } from '../app/control/settings-store.js'
+import type { GalleryStore } from '../app/products/gallery/gallery-store.js'
 import { requireAuth } from './auth.js'
 
 interface OptimizeBody {
@@ -26,6 +27,7 @@ export function registerPromptRoutes(
   app: FastifyInstance,
   deps: {
     settings: SettingsStore
+    gallery?: GalleryStore
     /** 请求日志：优化/改写的模型消耗和用时也留档 */
     requestLog?: RequestLogStore
   },
@@ -93,6 +95,7 @@ export function registerPromptRoutes(
           baseUrl: await deps.settings.getBaseUrl(),
           model: await deps.settings.getTextModel(),
           timeoutMs: config.promptOptimizeTimeoutMs,
+          reasoningEffort: deps.settings.getTextReasoningEffort(),
         },
         { prompt, ratioLabel, referenceCount, images },
       )
@@ -182,7 +185,12 @@ export function registerPromptRoutes(
 
     // 参考图只认「参考图/」，结果图可以是存储里任意类别；两类合计仍不超过上限
     const references = referencePaths.length ? await loadReferenceImages(referencePaths) : []
-    const contexts = contextPaths.length ? await loadStorageImages(contextPaths) : []
+    const contexts = contextPaths.length
+      ? await loadStorageImages(
+          contextPaths,
+          path => deps.gallery?.findByPath(path)?.storagePath || path,
+        )
+      : []
     const images = [...references, ...contexts].slice(0, MAX_REFERENCE_IMAGES)
     const imageNotes = [
       ...references.map(
@@ -200,6 +208,7 @@ export function registerPromptRoutes(
           baseUrl: await deps.settings.getBaseUrl(),
           model: await deps.settings.getTextModel(),
           timeoutMs: config.promptOptimizeTimeoutMs,
+          reasoningEffort: deps.settings.getTextReasoningEffort(),
         },
         { prompt, instruction, ratioLabel, images, imageNotes },
       )

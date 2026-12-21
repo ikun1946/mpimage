@@ -1022,6 +1022,8 @@
   }
   .up-field-cap { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
   .up-field-cap b { font-size: 12.5px; font-weight: 600; }
+  .up-field > select,
+  .up-field > input { width: 100%; }
   .up-field .current { margin: 8px 0 0; }
   .up-field .form-row { margin-top: 8px; }
 
@@ -2898,6 +2900,10 @@
               <input type="text" id="upstream-text-model-custom" placeholder="auto/deepseek-v4.1-flash" spellcheck="false" autocomplete="off" aria-describedby="upstream-model-status" />
             </label>
           </div>
+          <div class="up-field-cap" style="margin-top:10px">
+            <b>思考等级</b><span class="up-badge" id="upstream-text-reasoning-note">默认</span>
+          </div>
+          <select id="upstream-text-reasoning" aria-label="提示词优化模型思考等级"></select>
           <p class="current" id="upstream-model-status" role="status" aria-live="polite">还没获取模型列表。</p>
         </div>
         <div class="up-field">
@@ -2910,6 +2916,10 @@
               <input type="text" id="upstream-title-model-custom" placeholder="留空则跟随提示词优化模型" spellcheck="false" autocomplete="off" aria-describedby="upstream-title-model-status" />
             </label>
           </div>
+          <div class="up-field-cap" style="margin-top:10px">
+            <b>思考等级</b><span class="up-badge" id="upstream-title-reasoning-note">跟随优化模型</span>
+          </div>
+          <select id="upstream-title-reasoning" aria-label="卡片标题模型思考等级"></select>
           <p class="current" id="upstream-title-model-status" role="status" aria-live="polite"></p>
         </div>
         <div class="up-field">
@@ -2924,6 +2934,54 @@
           </div>
           <p class="current" id="upstream-image-model-status" role="status" aria-live="polite"></p>
         </div>
+      </div>
+    </section>
+
+    <section class="up-panel" id="gallery-admin-panel">
+      <div class="up-panel-head">
+        <h3>画廊自动分类</h3>
+        <span class="up-sub">本机生成图片登记、自动分类与共享画廊</span>
+        <div class="spacer"></div>
+        <span class="up-badge" id="gallery-admin-badge">读取中</span>
+      </div>
+      <div class="up-model-grid">
+        <div class="up-field">
+          <div class="up-field-cap"><b>分类模型</b><span class="up-badge" id="gallery-model-source">服务端</span></div>
+          <select id="gallery-classifier-model" aria-label="画廊分类模型"></select>
+          <p class="current">留空时自动选择上游声明支持图片输入的模型；也可以直接指定已列出的模型 ID。</p>
+        </div>
+        <div class="up-field">
+          <div class="up-field-cap"><b>分类思考等级</b><span class="up-badge" id="gallery-reasoning-note">默认</span></div>
+          <select id="gallery-classifier-reasoning" aria-label="画廊分类模型思考等级"></select>
+          <p class="current">只列出当前分类模型显式声明的思考等级。</p>
+        </div>
+        <div class="up-field">
+          <div class="up-field-cap"><b>未分类触发数量</b><span class="up-badge">张</span></div>
+          <input type="number" id="gallery-classifier-threshold" min="0" max="10000" step="1" />
+          <p class="current">未分类图片达到该数量后自动整理，0 表示关闭自动触发。</p>
+        </div>
+        <div class="up-field">
+          <div class="up-field-cap"><b>每批处理数量</b><span class="up-badge">张</span></div>
+          <input type="number" id="gallery-classifier-batch" min="1" max="100" step="1" />
+          <p class="current">分类在后台串行执行，不阻塞图片生成。</p>
+        </div>
+        <div class="up-field">
+          <div class="up-field-cap"><b>最低置信度</b><span class="up-badge">0–1</span></div>
+          <input type="number" id="gallery-classifier-confidence" min="0" max="1" step="0.05" />
+          <p class="current">低于该值进入「未分类/待确认」，不会随意移动目录。</p>
+        </div>
+      </div>
+      <div class="form-row" style="align-items:center;gap:20px;flex-wrap:wrap;margin-top:12px">
+        <label><input type="checkbox" id="gallery-classifier-enabled" /> 启用自动分类</label>
+        <label><input type="checkbox" id="gallery-classifier-idle" /> 仅在没有生图任务时运行</label>
+      </div>
+      <p class="current" id="gallery-admin-status" role="status" aria-live="polite"></p>
+      <div class="form-row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="button primary mini" type="button" id="gallery-admin-save">保存画廊设置</button>
+        <button class="button mini" type="button" id="gallery-admin-test">测试分类</button>
+        <button class="button mini" type="button" id="gallery-admin-classify-pending">整理未分类</button>
+        <button class="button mini" type="button" id="gallery-admin-classify-all">全部重新分类</button>
+        <button class="button mini" type="button" id="gallery-admin-reindex">重新扫描图库</button>
       </div>
     </section>
 
@@ -3374,12 +3432,31 @@
     upstreamDiscard: $('upstream-discard'),
     upstreamConnStatus: $('upstream-conn-status'),
     upstreamTextSource: $('upstream-text-source'),
+    upstreamTextReasoning: $('upstream-text-reasoning'),
+    upstreamTextReasoningNote: $('upstream-text-reasoning-note'),
     upstreamTitleSource: $('upstream-title-source'),
+    upstreamTitleReasoning: $('upstream-title-reasoning'),
+    upstreamTitleReasoningNote: $('upstream-title-reasoning-note'),
     upstreamLibSearch: $('upstream-lib-search'),
     upstreamLibFilter: $('upstream-lib-filter'),
     upstreamLibCount: $('upstream-lib-count'),
     upstreamLibEmpty: $('upstream-lib-empty'),
     upstreamProviderCount: $('upstream-provider-count'),
+    galleryAdminBadge: $('gallery-admin-badge'),
+    galleryClassifierModel: $('gallery-classifier-model'),
+    galleryClassifierReasoning: $('gallery-classifier-reasoning'),
+    galleryReasoningNote: $('gallery-reasoning-note'),
+    galleryClassifierThreshold: $('gallery-classifier-threshold'),
+    galleryClassifierBatch: $('gallery-classifier-batch'),
+    galleryClassifierConfidence: $('gallery-classifier-confidence'),
+    galleryClassifierEnabled: $('gallery-classifier-enabled'),
+    galleryClassifierIdle: $('gallery-classifier-idle'),
+    galleryAdminStatus: $('gallery-admin-status'),
+    galleryAdminSave: $('gallery-admin-save'),
+    galleryAdminTest: $('gallery-admin-test'),
+    galleryAdminClassifyPending: $('gallery-admin-classify-pending'),
+    galleryAdminClassifyAll: $('gallery-admin-classify-all'),
+    galleryAdminReindex: $('gallery-admin-reindex'),
     comfyNotice: $('comfy-notice'),
     comfyUrl: $('comfy-url'),
     comfyStatus: $('comfy-status'),
@@ -3531,10 +3608,15 @@
   let upstreamModels = []
   /** 已保存的模型覆写值；下拉里找不到它时补一条「xxx · 已保存」 */
   let upstreamSavedTextModel = ''
+  let upstreamSavedTextReasoning = ''
+  let upstreamTextReasoningSelection = null
   /** 当前生效的优化模型，用来写「跟随环境变量默认（…）」的文案 */
   let upstreamEffectiveTextModel = ''
+  let upstreamDefaultTextModel = ''
   /** 已保存的标题模型覆写值；空串表示跟随提示词优化模型 */
   let upstreamSavedTitleModel = ''
+  let upstreamSavedTitleReasoning = ''
+  let upstreamTitleReasoningSelection = null
   /** 用户在下拉里选中的标题模型；null 表示还没动过 */
   let upstreamTitleModelSelection = null
   /** 用户在下拉里选中的值；null 表示还没动过，跟随已保存值 */
@@ -3546,6 +3628,7 @@
   /** 状态行当前的语气，重新渲染时沿用，别把报错刷成成功 */
   let upstreamModelStatusTone = ''
   const UPSTREAM_MODEL_STATUS_DEFAULT = '还没获取模型列表。打开控制台会自动拉一次，也可以点「获取模型」强制刷新。'
+  let galleryAdminData = null
 
   // ---------- 生图模型下拉 ----------
   /**
@@ -4718,10 +4801,13 @@
     const data = result.data || {}
     dom.upstreamUrl.value = data.baseUrl || ''
     upstreamSavedTextModel = String(data.textModelOverride || '').trim()
+    upstreamSavedTextReasoning = String(data.textReasoning || '').trim().toLowerCase()
     upstreamEffectiveTextModel = String(data.textModel || '').trim()
+    upstreamDefaultTextModel = String(data.textModelDefault || '').trim()
     upstreamSavedTitleModel = data.titleModelDisabled
       ? TITLE_MODEL_DISABLED
       : String(data.titleModelOverride || '').trim()
+    upstreamSavedTitleReasoning = String(data.titleReasoning || '').trim().toLowerCase()
     upstreamSavedImageModel = String(data.imageModelOverride || '').trim()
     upstreamEffectiveImageModel = String(data.imageModel || data.model || '').trim()
     upstreamImageModels = Array.isArray(data.imageModels) ? data.imageModels : []
@@ -4734,7 +4820,9 @@
     upstreamModelVisibility =
       data.modelVisibility && typeof data.modelVisibility === 'object' ? { ...data.modelVisibility } : {}
     upstreamModelSelection = null
+    upstreamTextReasoningSelection = null
     upstreamTitleModelSelection = null
+    upstreamTitleReasoningSelection = null
     upstreamImageModelSelection = null
     upstreamModelStatusNotes = []
     upstreamModelStatusTone = ''
@@ -4767,6 +4855,249 @@
     clearNotice(dom.upstreamNotice)
     // 模型目录只拉一次；失败会自己复位，下次刷新再试
     void autoLoadUpstreamModels()
+    void loadGalleryAdmin()
+  }
+
+  async function loadGalleryAdmin() {
+    if (!dom.galleryAdminStatus) return
+    const result = await api('/api/admin/gallery/settings')
+    if (isAuthFailure(result)) {
+      setCurrent(dom.galleryAdminStatus, AUTH_HINT, 'error')
+      return
+    }
+    if (!result.ok) {
+      setCurrent(dom.galleryAdminStatus, result.error || '画廊设置读取失败', 'error')
+      return
+    }
+    galleryAdminData = result.data || {}
+    const config = galleryAdminData.config || {}
+    dom.galleryClassifierThreshold.value = String(Number(config.threshold) || 0)
+    dom.galleryClassifierBatch.value = String(Number(config.batchSize) || 20)
+    dom.galleryClassifierConfidence.value = String(Number(config.minConfidence) || 0)
+    dom.galleryClassifierEnabled.checked = config.enabled !== false
+    dom.galleryClassifierIdle.checked = config.idleOnly !== false
+    renderGalleryClassifierModelOptions()
+    renderGalleryAdminStatus()
+  }
+
+  function renderGalleryClassifierModelOptions() {
+    if (!dom.galleryClassifierModel) return
+    const configured = String(galleryAdminData?.config?.model || '').trim()
+    const definitions = [{ value: '', label: '自动选择支持图片的模型' }]
+    for (const model of upstreamModels) {
+      const id = String(model.id || '').trim()
+      if (!id) continue
+      const vision = model.capabilities?.vision === true
+      if (vision || id === configured) {
+        definitions.push({
+          value: id,
+          label: `${id}${vision ? ' · 支持图片' : ' · 已保存'}`,
+        })
+      }
+    }
+    if (configured && !definitions.some(item => item.value === configured)) {
+      definitions.push({ value: configured, label: `${configured} · 已保存` })
+    }
+    writeModelOptions(dom.galleryClassifierModel, definitions, configured)
+    renderGalleryClassifierReasoningOptions(galleryAdminData?.config?.reasoning || '')
+  }
+
+  function renderGalleryAdminStatus() {
+    if (!dom.galleryAdminStatus || !galleryAdminData) return
+    const stats = galleryAdminData.stats || {}
+    const status = galleryAdminData.status || {}
+    const index = galleryAdminData.indexer || {}
+    const parts = [
+      `共 ${Number(stats.total) || 0} 张`,
+      `已分类 ${Number(stats.classified) || 0}`,
+      `待分类 ${Number(stats.pending) || 0}`,
+      `待确认 ${Number(stats.review) || 0}`,
+      `失败 ${Number(stats.failed) || 0}`,
+    ]
+    if (status.running) parts.push(`正在分类（本轮 ${Number(status.processedInRun) || 0} 张）`)
+    if (index.running) parts.push(`正在扫描 ${Number(index.scanned) || 0} 张`)
+    if (status.lastError) parts.push(`最近错误：${status.lastError}`)
+    if (status.lastRunAt) parts.push(`最近运行 ${formatTime(status.lastRunAt)}`)
+    const tone = status.lastError ? 'warn' : index.running || status.running ? '' : 'ok'
+    setCurrent(dom.galleryAdminStatus, parts.join(' · '), tone)
+    dom.galleryAdminBadge.textContent = status.running || index.running ? '处理中' : `${Number(stats.pending) || 0} 张待分类`
+  }
+
+  async function saveGalleryAdminConfig() {
+    const threshold = Math.min(10000, Math.max(0, Math.round(Number(dom.galleryClassifierThreshold.value) || 0)))
+    const batchSize = Math.min(100, Math.max(1, Math.round(Number(dom.galleryClassifierBatch.value) || 20)))
+    const minConfidence = Math.min(1, Math.max(0, Number(dom.galleryClassifierConfidence.value) || 0))
+    const result = await api('/api/admin/gallery/settings', {
+      method: 'PUT',
+      body: {
+        enabled: dom.galleryClassifierEnabled.checked,
+        idleOnly: dom.galleryClassifierIdle.checked,
+        model: dom.galleryClassifierModel.value || '',
+        reasoning: dom.galleryClassifierReasoning.value || '',
+        threshold,
+        batchSize,
+        minConfidence,
+      },
+    })
+    if (!result.ok) {
+      setCurrent(dom.galleryAdminStatus, result.error || '画廊设置保存失败', 'error')
+      return
+    }
+    await loadGalleryAdmin()
+    setCurrent(dom.galleryAdminStatus, '画廊设置已保存，新的图片会按该规则自动分类。', 'ok')
+  }
+
+  async function testGalleryClassifier() {
+    const result = await api('/api/admin/gallery/classifier/test', { method: 'POST', body: {} })
+    if (!result.ok) {
+      setCurrent(dom.galleryAdminStatus, result.error || '分类测试失败', 'error')
+      return
+    }
+    const data = result.data || {}
+    const parsed = data.parsed || {}
+    const confidence = Number(parsed.confidence) || 0
+    const target = data.valid
+      ? `${data.categoryLabel}（${data.categoryId}）`
+      : `需要人工确认：${data.categoryLabel || '未分类'}`
+    setCurrent(
+      dom.galleryAdminStatus,
+      `分类测试使用 ${data.model}：${target}，置信度 ${confidence.toFixed(2)}${parsed.reason ? `；${parsed.reason}` : ''}`,
+      data.valid ? 'ok' : 'warn',
+    )
+  }
+
+  async function queueGalleryClassification(mode) {
+    const result = await api('/api/admin/gallery/classify', {
+      method: 'POST',
+      body: { mode },
+    })
+    if (!result.ok) {
+      setCurrent(dom.galleryAdminStatus, result.error || '无法开始分类', 'error')
+      return
+    }
+    const data = result.data || {}
+    setCurrent(
+      dom.galleryAdminStatus,
+      mode === 'all'
+        ? `已提交全部图片重新分类，共 ${Number(data.queued) || 0} 张。`
+        : `已提交未分类图片 ${Number(data.pending) || 0} 张。`,
+      'ok',
+    )
+    window.setTimeout(() => { void loadGalleryAdmin() }, 1200)
+  }
+
+  async function reindexGallery() {
+    const result = await api('/api/admin/gallery/reindex', { method: 'POST', body: {} })
+    if (!result.ok) {
+      setCurrent(dom.galleryAdminStatus, result.error || '无法重新扫描图库', 'error')
+      return
+    }
+    setCurrent(dom.galleryAdminStatus, '已开始重新扫描本机图片目录…', 'ok')
+    window.setTimeout(() => { void loadGalleryAdmin() }, 1200)
+  }
+
+  const REASONING_LEVEL_LABELS = {
+    none: '关闭思考',
+    minimal: '极简',
+    low: '低',
+    medium: '中',
+    high: '高',
+    xhigh: '很高',
+    max: '最大',
+    ultra: '超高',
+  }
+
+  function renderReasoningControl(select, note, modelId, preferred, emptyLabel = '默认（不指定思考等级）') {
+    if (!select) return ''
+    const model = upstreamModels.find(item => item.id === modelId)
+    const levels = Array.isArray(model?.capabilities?.reasoningLevels)
+      ? model.capabilities.reasoningLevels.filter(level => typeof level === 'string' && level)
+      : []
+    const definitions = [{ value: '', label: emptyLabel }]
+    for (const level of levels) {
+      const label = REASONING_LEVEL_LABELS[level]
+      definitions.push({ value: level, label: label ? `${label}（${level}）` : level })
+    }
+    let wanted = String(preferred || '').trim().toLowerCase()
+    if (upstreamModels.length && wanted && !levels.includes(wanted)) wanted = ''
+    if (wanted && !definitions.some(item => item.value === wanted)) {
+      definitions.push({ value: wanted, label: `${wanted} · 已保存` })
+    }
+    writeModelOptions(select, definitions, wanted)
+    select.disabled = levels.length === 0
+    if (note) {
+      if (!modelId) note.textContent = '自动选择'
+      else if (!upstreamModels.length || !model) note.textContent = '能力未知'
+      else if (model.capabilities?.reasoning === false) note.textContent = '不支持思考'
+      else if (!levels.length) note.textContent = '未声明等级'
+      else note.textContent = `${levels.length} 档`
+    }
+    return select.value
+  }
+
+  function currentTextModelForReasoning() {
+    const selected = dom.upstreamTextModel?.value || ''
+    if (selected === CUSTOM_MODEL_VALUE) return (dom.upstreamTextModelCustom?.value || '').trim()
+    return selected.trim() || upstreamDefaultTextModel || upstreamEffectiveTextModel
+  }
+
+  function renderUpstreamTextReasoningOptions() {
+    const preferred = upstreamTextReasoningSelection === null
+      ? upstreamSavedTextReasoning
+      : upstreamTextReasoningSelection
+    const chosen = renderReasoningControl(
+      dom.upstreamTextReasoning,
+      dom.upstreamTextReasoningNote,
+      currentTextModelForReasoning(),
+      preferred,
+    )
+    if (upstreamModels.length) upstreamTextReasoningSelection = chosen
+  }
+
+  function renderUpstreamTitleReasoningOptions() {
+    const modelId = currentTitleModelValue()
+    if (modelId === TITLE_MODEL_DISABLED) {
+      writeModelOptions(dom.upstreamTitleReasoning, [{ value: '', label: '标题模型已关闭' }], '')
+      dom.upstreamTitleReasoning.disabled = true
+      if (dom.upstreamTitleReasoningNote) dom.upstreamTitleReasoningNote.textContent = '已关闭'
+      return ''
+    }
+    if (!modelId) {
+      writeModelOptions(dom.upstreamTitleReasoning, [{ value: '', label: '跟随提示词优化模型' }], '')
+      dom.upstreamTitleReasoning.disabled = true
+      if (dom.upstreamTitleReasoningNote) dom.upstreamTitleReasoningNote.textContent = '跟随优化模型'
+      return ''
+    }
+    const preferred = upstreamTitleReasoningSelection === null
+      ? upstreamSavedTitleReasoning
+      : upstreamTitleReasoningSelection
+    const chosen = renderReasoningControl(
+      dom.upstreamTitleReasoning,
+      dom.upstreamTitleReasoningNote,
+      modelId,
+      preferred,
+    )
+    if (upstreamModels.length) upstreamTitleReasoningSelection = chosen
+    return chosen
+  }
+
+  function renderGalleryClassifierReasoningOptions(preferred) {
+    const modelId = dom.galleryClassifierModel?.value || ''
+    const wanted = preferred === undefined
+      ? dom.galleryClassifierReasoning?.value || galleryAdminData?.config?.reasoning || ''
+      : preferred
+    if (!modelId) {
+      writeModelOptions(dom.galleryClassifierReasoning, [{ value: '', label: '自动选择分类模型' }], '')
+      dom.galleryClassifierReasoning.disabled = true
+      if (dom.galleryReasoningNote) dom.galleryReasoningNote.textContent = '自动模型'
+      return ''
+    }
+    return renderReasoningControl(
+      dom.galleryClassifierReasoning,
+      dom.galleryReasoningNote,
+      modelId,
+      wanted,
+    )
   }
 
   /**
@@ -4776,8 +5107,8 @@
   function renderUpstreamModelOptions() {
     const definitions = [{
       value: '',
-      label: upstreamEffectiveTextModel
-        ? `跟随环境变量默认（${upstreamEffectiveTextModel}）`
+      label: (upstreamDefaultTextModel || upstreamEffectiveTextModel)
+        ? `跟随环境变量默认（${upstreamDefaultTextModel || upstreamEffectiveTextModel}）`
         : '跟随环境变量默认',
       short: '跟随环境变量默认',
       badge: '环境变量',
@@ -4809,6 +5140,7 @@
       dom.upstreamTextSource.textContent = upstreamSavedTextModel ? '后台设置' : '环境变量'
     }
     syncCustomModelInput()
+    renderUpstreamTextReasoningOptions()
     renderUpstreamModelStatus()
   }
 
@@ -4830,10 +5162,11 @@
 
   /** 重画「卡片标题模型」下拉：跟随优化模型 → 关闭 → 上游模型 → 已保存 → 自定义 */
   function renderUpstreamTitleModelOptions() {
+    const followedModel = currentTextModelForReasoning()
     const definitions = [{
       value: '',
-      label: upstreamEffectiveTextModel
-        ? `跟随提示词优化模型（${upstreamEffectiveTextModel}）`
+      label: followedModel
+        ? `跟随提示词优化模型（${followedModel}）`
         : '跟随提示词优化模型',
       short: '跟随提示词优化模型',
       badge: '默认',
@@ -4880,6 +5213,7 @@
             : '跟随优化模型'
     }
     syncTitleModelInput()
+    renderUpstreamTitleReasoningOptions()
     renderUpstreamTitleModelStatus()
   }
 
@@ -4906,7 +5240,7 @@
         ? '已关闭：卡片标题直接用提示词生成短名，不调用模型'
         : chosen
           ? `标题将使用 ${chosen}`
-          : `跟随提示词优化模型：${upstreamEffectiveTextModel || '未设置'}`,
+          : `跟随提示词优化模型：${currentTextModelForReasoning() || '未设置'}`,
     )
   }
 
@@ -6045,6 +6379,7 @@
       upstreamModels = models
       renderUpstreamModelOptions()
       renderUpstreamTitleModelOptions()
+      renderGalleryClassifierModelOptions()
 
       // 手动「获取模型」时顺带刷新图片模型目录，用输入框里的地址，不用先保存
       if (busy && address) {
@@ -6137,6 +6472,8 @@
     const titleModel = currentTitleModelValue()
     if (titleModel.length > 120) return failUpstreamSave('卡片标题模型最多 120 个字符')
     if (/\s/.test(titleModel)) return failUpstreamSave('卡片标题模型里不能有空格')
+    const textReasoning = dom.upstreamTextReasoning?.disabled ? '' : dom.upstreamTextReasoning?.value || ''
+    const titleReasoning = dom.upstreamTitleReasoning?.disabled ? '' : dom.upstreamTitleReasoning?.value || ''
 
     let imageModel = currentImageModelValue()
     if (imageModel.length > 120) return failUpstreamSave('生图模型最多 120 个字符')
@@ -6196,7 +6533,9 @@
         body: {
           baseUrl,
           textModel,
+          textReasoning,
           titleModel,
+          titleReasoning,
           imageModel,
           enabledImageModels,
           providers: providers.map(provider => ({
@@ -6978,22 +7317,38 @@
     dom.upstreamUrl.addEventListener('input', markUpstreamDirty)
     dom.upstreamTextModel.addEventListener('change', () => {
       upstreamModelSelection = dom.upstreamTextModel.value
+      upstreamTextReasoningSelection = null
       syncCustomModelInput()
+      renderUpstreamTextReasoningOptions()
       renderUpstreamModelStatus()
       markUpstreamDirty()
     })
     dom.upstreamTextModelCustom.addEventListener('input', () => {
+      upstreamTextReasoningSelection = null
+      renderUpstreamTextReasoningOptions()
       renderUpstreamModelStatus()
       markUpstreamDirty()
     })
     dom.upstreamTitleModel.addEventListener('change', () => {
       upstreamTitleModelSelection = dom.upstreamTitleModel.value
+      upstreamTitleReasoningSelection = null
       syncTitleModelInput()
+      renderUpstreamTitleReasoningOptions()
       renderUpstreamTitleModelStatus()
       markUpstreamDirty()
     })
     dom.upstreamTitleModelCustom.addEventListener('input', () => {
+      upstreamTitleReasoningSelection = null
+      renderUpstreamTitleReasoningOptions()
       renderUpstreamTitleModelStatus()
+      markUpstreamDirty()
+    })
+    dom.upstreamTextReasoning?.addEventListener('change', () => {
+      upstreamTextReasoningSelection = dom.upstreamTextReasoning.value
+      markUpstreamDirty()
+    })
+    dom.upstreamTitleReasoning?.addEventListener('change', () => {
+      upstreamTitleReasoningSelection = dom.upstreamTitleReasoning.value
       markUpstreamDirty()
     })
     dom.upstreamImageModel.addEventListener('change', () => {
@@ -7010,6 +7365,25 @@
     dom.upstreamTest.addEventListener('click', testUpstream)
     dom.upstreamSave.addEventListener('click', saveUpstream)
     dom.upstreamDiscard?.addEventListener('click', () => { void loadUpstream({ force: true }) })
+    dom.galleryAdminSave?.addEventListener('click', () => {
+      void withBusy(dom.galleryAdminSave, saveGalleryAdminConfig)
+    })
+    dom.galleryAdminTest?.addEventListener('click', () => {
+      void withBusy(dom.galleryAdminTest, testGalleryClassifier)
+    })
+    dom.galleryAdminClassifyPending?.addEventListener('click', () => {
+      void withBusy(dom.galleryAdminClassifyPending, () => queueGalleryClassification('pending'))
+    })
+    dom.galleryAdminClassifyAll?.addEventListener('click', () => {
+      if (!window.confirm('会把全部图片重新提交给分类模型，已整理的图片也会重新移动。继续吗？')) return
+      void withBusy(dom.galleryAdminClassifyAll, () => queueGalleryClassification('all'))
+    })
+    dom.galleryAdminReindex?.addEventListener('click', () => {
+      void withBusy(dom.galleryAdminReindex, reindexGallery)
+    })
+    dom.galleryClassifierModel?.addEventListener('change', () => {
+      renderGalleryClassifierReasoningOptions('')
+    })
     dom.upstreamLibSearch?.addEventListener('input', () => {
       upstreamLibQuery = dom.upstreamLibSearch.value
       renderClientModelFlags()

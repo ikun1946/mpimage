@@ -28,6 +28,7 @@ export interface PromptOptimizeOptions {
   baseUrl: string
   model: string
   timeoutMs: number
+  reasoningEffort?: string
 }
 
 export interface PromptOptimizeParams {

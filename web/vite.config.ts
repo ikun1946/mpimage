@@ -38,6 +38,7 @@ export default defineConfig({
         batch: 'batch.html',
         login: 'login.html',
         face: 'face.html',
+        gallery: 'gallery.html',
       },
     },
   },

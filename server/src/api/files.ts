@@ -1,19 +1,40 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { ApiError } from '../app/platform/errors.js'
 import { mimeForExtension, type ImageStorage } from '../services/storage.js'
+import type { GalleryStore } from '../app/products/gallery/gallery-store.js'
+import { requireAuth } from './auth.js'
+import { isLoopbackAddress } from './update.js'
 
 const ID_PATTERN = /^[0-9a-f-]{36}$/i
 
-export function registerFileRoutes(app: FastifyInstance, deps: { storage: ImageStorage }): void {
+export function registerFileRoutes(
+  app: FastifyInstance,
+  deps: { storage: ImageStorage; gallery?: GalleryStore },
+): void {
   // 两种形式都支持：
   //   /api/files/<uuid>.png          旧版 UUID 文件名
   //   /api/files/<类别>/<文件名>.png  新版按资产分类的可读文件名
   app.get('/api/files/*', async (request, reply) => {
+    if (!isLoopbackAddress(request.ip)) requireAuth(request)
     const raw = (request.params as { '*': string })['*'] ?? ''
-    const relativePath = decodeURIComponent(raw).replace(/^\/+/, '')
+    let decoded = ''
+    try {
+      decoded = decodeURIComponent(raw)
+    } catch {
+      throw new ApiError('INVALID_PROMPT', '无效的图片地址')
+    }
+    const relativePath = decoded.replace(/^\/+/, '')
 
     if (!relativePath || relativePath.includes('..')) {
       throw new ApiError('INVALID_PROMPT', '无效的图片地址')
+    }
+
+    const galleryImage = deps.gallery?.findByPath(relativePath)
+    if (galleryImage) {
+      const extension = galleryImage.extension || relativePath.split('.').pop() || ''
+      const mimeType = galleryImage.mimeType || mimeForExtension(extension)
+      if (!mimeType) throw new ApiError('IMAGE_UNSUPPORTED', '不支持的图片格式', 404)
+      return sendImage(reply, deps, galleryImage.storagePath, extension, mimeType, true)
     }
 
     const segments = relativePath.split('/').filter(Boolean)
@@ -59,9 +80,10 @@ async function sendImage(
   relativePath: string,
   extension: string,
   mimeType: string,
+  directPath = false,
 ) {
   try {
-    const image = relativePath.includes('/')
+    const image = directPath || relativePath.includes('/')
       ? await deps.storage.resolve(relativePath)
       : await deps.storage.read(relativePath.slice(0, -extension.length - 1), extension)
     return reply

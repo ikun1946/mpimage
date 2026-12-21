@@ -46,6 +46,7 @@ export async function registerStaticRoutes(
     app.get('/index.html', async (_request, reply) => reply.redirect('/batch.html'))
     app.get('/login', async (_request, reply) => reply.redirect('/login.html'))
     app.get('/face', async (_request, reply) => reply.redirect('/face.html'))
+    app.get('/gallery', async (_request, reply) => reply.redirect('/gallery.html'))
     app.get('/admin', async (_request, reply) => reply.redirect('/admin.html'))
   } catch (error) {
     app.log.warn(

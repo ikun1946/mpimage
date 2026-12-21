@@ -4,6 +4,7 @@ export interface ChatCallOptions {
   baseUrl: string
   model: string
   timeoutMs: number
+  reasoningEffort?: string
 }
 
 export interface ChatTokens {
@@ -47,8 +48,7 @@ export async function callChatCompletion(
         model: options.model,
         messages: params.messages,
         stream: false,
-        // 推理模型默认会先输出思考过程，关掉才会把正文放进 content
-        reasoning: { effort: 'none' },
+        ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
         temperature: params.temperature ?? DEFAULT_TEMPERATURE,
         max_tokens: params.maxTokens,
       }),

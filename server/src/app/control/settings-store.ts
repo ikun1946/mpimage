@@ -29,11 +29,23 @@ export interface ProviderConfig {
   models: ProviderModelConfig[]
 }
 
+export interface GalleryClassifierConfig {
+  enabled: boolean
+  model: string
+  reasoning: string
+  threshold: number
+  batchSize: number
+  minConfidence: number
+  idleOnly: boolean
+}
+
 interface SettingsFile {
   magpieBaseUrl?: unknown
   magpieTextModel?: unknown
+  magpieTextReasoning?: unknown
   /** 拼图卡片标题模型；留空跟随提示词优化模型，__off__ 表示关闭 */
   magpieTitleModel?: unknown
+  magpieTitleReasoning?: unknown
   magpieImageModel?: unknown
   /** 客户端可选生图模型 id 列表；缺省表示全部可用 */
   magpieEnabledImageModels?: unknown
@@ -45,6 +57,18 @@ interface SettingsFile {
   clientModelVisibility?: unknown
   /** ComfyUI 工作流注册表：地址 + 一组可当生图模型使用的工作流 */
   comfy?: unknown
+  /** 画廊自动分类配置 */
+  galleryClassifier?: unknown
+}
+
+const DEFAULT_GALLERY_CLASSIFIER: GalleryClassifierConfig = {
+  enabled: true,
+  model: '',
+  reasoning: '',
+  threshold: 30,
+  batchSize: 20,
+  minConfidence: 0.65,
+  idleOnly: true,
 }
 
 export class SettingsStore {
@@ -135,6 +159,17 @@ export class SettingsStore {
     return config.textModel
   }
 
+  getTextReasoningEffort(): string {
+    const stored = this.cache.magpieTextReasoning
+    return typeof stored === 'string' ? stored.trim().toLowerCase() : ''
+  }
+
+  async setTextReasoningEffort(effort: string): Promise<string> {
+    const value = effort.trim().toLowerCase()
+    await this.write({ magpieTextReasoning: value })
+    return value
+  }
+
   /** 后台界面据此提示「地址来自后台设置」还是「来自环境变量」 */
   isFromSettings(): boolean {
     const stored = this.cache.magpieBaseUrl
@@ -158,6 +193,21 @@ export class SettingsStore {
     if (override === TITLE_MODEL_DISABLED) return ''
     if (override) return override
     return this.getTextModel()
+  }
+
+  getTitleReasoningEffort(): string {
+    if (this.isTitleModelDisabled()) return ''
+    if (this.getTitleModelOverride()) {
+      const stored = this.cache.magpieTitleReasoning
+      return typeof stored === 'string' ? stored.trim().toLowerCase() : ''
+    }
+    return this.getTextReasoningEffort()
+  }
+
+  async setTitleReasoningEffort(effort: string): Promise<string> {
+    const value = effort.trim().toLowerCase()
+    await this.write({ magpieTitleReasoning: value })
+    return value
   }
 
   isTitleModelDisabled(): boolean {
@@ -266,6 +316,44 @@ export class SettingsStore {
 
   async setComfyConfig(value: ComfyConfig): Promise<void> {
     await this.write({ comfy: value })
+  }
+
+  getGalleryClassifierConfig(): GalleryClassifierConfig {
+    const raw = this.cache.galleryClassifier
+    const value = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string, unknown>
+      : {}
+    const threshold = Number(value.threshold)
+    const batchSize = Number(value.batchSize)
+    const minConfidence = Number(value.minConfidence)
+    return {
+      enabled: value.enabled !== false,
+      model: typeof value.model === 'string' ? value.model.trim() : '',
+      reasoning: typeof value.reasoning === 'string' ? value.reasoning.trim().toLowerCase() : '',
+      threshold: Number.isFinite(threshold) ? Math.min(10000, Math.max(0, Math.round(threshold))) : DEFAULT_GALLERY_CLASSIFIER.threshold,
+      batchSize: Number.isFinite(batchSize) ? Math.min(100, Math.max(1, Math.round(batchSize))) : DEFAULT_GALLERY_CLASSIFIER.batchSize,
+      minConfidence: Number.isFinite(minConfidence)
+        ? Math.min(1, Math.max(0, minConfidence))
+        : DEFAULT_GALLERY_CLASSIFIER.minConfidence,
+      idleOnly: value.idleOnly !== false,
+    }
+  }
+
+  async setGalleryClassifierConfig(patch: Partial<GalleryClassifierConfig>): Promise<GalleryClassifierConfig> {
+    const current = this.getGalleryClassifierConfig()
+    const next: GalleryClassifierConfig = {
+      enabled: typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled,
+      model: typeof patch.model === 'string' ? patch.model.trim() : current.model,
+      reasoning: typeof patch.reasoning === 'string'
+        ? patch.reasoning.trim().toLowerCase()
+        : current.reasoning,
+      threshold: patch.threshold === undefined ? current.threshold : Math.min(10000, Math.max(0, Math.round(Number(patch.threshold) || 0))),
+      batchSize: patch.batchSize === undefined ? current.batchSize : Math.min(100, Math.max(1, Math.round(Number(patch.batchSize) || 1))),
+      minConfidence: patch.minConfidence === undefined ? current.minConfidence : Math.min(1, Math.max(0, Number(patch.minConfidence) || 0)),
+      idleOnly: typeof patch.idleOnly === 'boolean' ? patch.idleOnly : current.idleOnly,
+    }
+    await this.write({ galleryClassifier: next })
+    return next
   }
 
   /** 服务端可以改客户端看到的模型名；键是模型 id，值是显示名 */

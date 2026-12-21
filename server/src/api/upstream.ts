@@ -2,9 +2,14 @@ import type { FastifyInstance } from 'fastify'
 import { config, findImageModel } from '../app/platform/config.js'
 import { ApiError } from '../app/platform/errors.js'
 import { checkHealth } from '../app/products/images/magpie.js'
-import { ModelCatalog } from '../app/control/model-catalog.js'
+import { ModelCatalog, type ModelInfo } from '../app/control/model-catalog.js'
 import { ImageModelCatalog } from '../app/control/image-model-catalog.js'
-import type { ProviderConfig, ProviderModelConfig, SettingsStore } from '../app/control/settings-store.js'
+import {
+  TITLE_MODEL_DISABLED,
+  type ProviderConfig,
+  type ProviderModelConfig,
+  type SettingsStore,
+} from '../app/control/settings-store.js'
 import { customModelId } from '../app/control/client-models.js'
 import { comfyModelId } from '../app/control/comfy-config.js'
 import { requireAdmin } from './auth.js'
@@ -59,6 +64,31 @@ function parseModelId(raw: unknown, label: string): string {
     throw new ApiError('UPSTREAM_INVALID', `${label}不能包含空格`, 400)
   }
   return model
+}
+
+function parseReasoningEffort(raw: unknown, label: string): string {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (!value) return ''
+  if (value.length > 32 || !/^[a-z0-9_-]+$/.test(value)) {
+    throw new ApiError('UPSTREAM_INVALID', `${label}格式无效`, 400)
+  }
+  return value
+}
+
+function assertReasoningSupported(
+  models: ModelInfo[],
+  modelId: string,
+  effort: string,
+  label: string,
+): void {
+  const model = models.find(item => item.id === modelId)
+  if (!model?.capabilities.reasoningLevels.includes(effort)) {
+    throw new ApiError(
+      'UPSTREAM_INVALID',
+      `${label}「${modelId}」不支持思考等级「${effort}」`,
+      400,
+    )
+  }
 }
 
 /**
@@ -237,11 +267,14 @@ export function registerUpstreamRoutes(
       fromSettings: deps.settings.isFromSettings(),
       /** 生效中的对话模型（可能是环境变量默认值） */
       textModel: await deps.settings.getTextModel(),
+      textModelDefault: config.textModel,
+      textReasoning: deps.settings.getTextReasoningEffort(),
       /** 后台覆写值，空串表示没覆写；控制台输入框绑定这个 */
       textModelOverride: deps.settings.getTextModelOverride(),
       textModelFromSettings: deps.settings.isTextModelFromSettings(),
       /** 拼图卡片标题模型：留空时跟随 textModel */
       titleModel: await deps.settings.getTitleModel(),
+      titleReasoning: deps.settings.getTitleReasoningEffort(),
       titleModelOverride: deps.settings.getTitleModelOverride(),
       titleModelFromSettings: deps.settings.isTitleModelFromSettings(),
       titleModelDisabled: deps.settings.isTitleModelDisabled(),
@@ -287,7 +320,9 @@ export function registerUpstreamRoutes(
     const body = (request.body ?? {}) as {
       baseUrl?: unknown
       textModel?: unknown
+      textReasoning?: unknown
       titleModel?: unknown
+      titleReasoning?: unknown
       imageModel?: unknown
       enabledImageModels?: unknown
       providers?: unknown
@@ -299,6 +334,12 @@ export function registerUpstreamRoutes(
     // 全部校验完再落盘，否则模型名不合法时地址已经被写进去一半
     const textModel = body.textModel === undefined ? undefined : parseModelId(body.textModel, '对话模型')
     const titleModel = body.titleModel === undefined ? undefined : parseModelId(body.titleModel, '标题模型')
+    const textReasoning = body.textReasoning === undefined
+      ? undefined
+      : parseReasoningEffort(body.textReasoning, '思考等级')
+    const titleReasoning = body.titleReasoning === undefined
+      ? undefined
+      : parseReasoningEffort(body.titleReasoning, '标题思考等级')
     const imageModel = body.imageModel === undefined ? undefined : parseModelId(body.imageModel, '生图模型')
     const catalog = await imageModelCatalog.list(baseUrl)
     const catalogIds = catalog.map(model => model.id)
@@ -354,6 +395,25 @@ export function registerUpstreamRoutes(
       }
     }
 
+    if (textReasoning || titleReasoning) {
+      const conversationModels = (await modelCatalog.list(baseUrl)).models
+      const effectiveTextModel = textModel === undefined
+        ? await deps.settings.getTextModel()
+        : textModel || config.textModel
+      if (textReasoning) {
+        assertReasoningSupported(conversationModels, effectiveTextModel, textReasoning, '提示词优化模型')
+      }
+      if (titleReasoning) {
+        const effectiveTitleModel = titleModel === undefined
+          ? await deps.settings.getTitleModel()
+          : titleModel
+        if (effectiveTitleModel === TITLE_MODEL_DISABLED || !effectiveTitleModel) {
+          throw new ApiError('UPSTREAM_INVALID', '跟随提示词优化模型或关闭标题模型时不能单独设置标题思考等级', 400)
+        }
+        assertReasoningSupported(conversationModels, effectiveTitleModel, titleReasoning, '标题模型')
+      }
+    }
+
     await deps.settings.setBaseUrl(baseUrl)
     request.log.info({ baseUrl }, '上游地址已更新')
 
@@ -362,9 +422,17 @@ export function registerUpstreamRoutes(
       await deps.settings.setTextModel(textModel)
       request.log.info({ textModel }, '提示词优化模型已更新')
     }
+    if (textReasoning !== undefined) {
+      await deps.settings.setTextReasoningEffort(textReasoning)
+      request.log.info({ textReasoning }, '提示词优化思考等级已更新')
+    }
     if (titleModel !== undefined) {
       await deps.settings.setTitleModel(titleModel)
       request.log.info({ titleModel }, '卡片标题模型已更新')
+    }
+    if (titleReasoning !== undefined) {
+      await deps.settings.setTitleReasoningEffort(titleReasoning)
+      request.log.info({ titleReasoning }, '卡片标题思考等级已更新')
     }
     if (imageModel !== undefined) {
       await deps.settings.setImageModel(imageModel)
@@ -391,9 +459,12 @@ export function registerUpstreamRoutes(
       ok: true,
       baseUrl,
       textModel: await deps.settings.getTextModel(),
+      textModelDefault: config.textModel,
+      textReasoning: deps.settings.getTextReasoningEffort(),
       textModelOverride: deps.settings.getTextModelOverride(),
       textModelFromSettings: deps.settings.isTextModelFromSettings(),
       titleModel: await deps.settings.getTitleModel(),
+      titleReasoning: deps.settings.getTitleReasoningEffort(),
       titleModelOverride: deps.settings.getTitleModelOverride(),
       titleModelFromSettings: deps.settings.isTitleModelFromSettings(),
       titleModelDisabled: deps.settings.isTitleModelDisabled(),

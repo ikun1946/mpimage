@@ -58,7 +58,10 @@ export async function loadReferenceImages(paths: string[]): Promise<ReferenceIma
  * 扩展名与文件头一致），只是不再把类别限死在「参考图/」。
  * 类别名沿用 /api/files 的规则：1–40 个字符、不能以点开头，挡住目录穿越。
  */
-export async function loadStorageImages(paths: string[]): Promise<ReferenceImage[]> {
+export async function loadStorageImages(
+  paths: string[],
+  resolveStoragePath: (path: string) => string = path => path,
+): Promise<ReferenceImage[]> {
   const unique = [...new Set(paths.filter(Boolean))]
   if (unique.length > MAX_REFERENCE_IMAGES) {
     throw new ApiError('REFERENCE_INVALID', `一次最多送 ${MAX_REFERENCE_IMAGES} 张图片`, 400)
@@ -67,7 +70,8 @@ export async function loadStorageImages(paths: string[]): Promise<ReferenceImage
   const root = resolve(storageRoot())
   const images: ReferenceImage[] = []
   for (const path of unique) {
-    images.push(await loadOne(path, root, true))
+    const resolvedPath = resolveStoragePath(path) || path
+    images.push(await loadOne(resolvedPath, root, true))
   }
   return images
 }
@@ -80,7 +84,9 @@ async function loadOne(relativePath: string, root: string, anyCategory: boolean)
   const category = segments[0] ?? ''
   const filename = segments[1] ?? ''
   const pathLooksValid = anyCategory
-    ? segments.length === 2 && category.length > 0 && category.length <= 40 && !category.startsWith('.') && filename.length > 0
+    ? segments.length >= 2 &&
+      segments.length <= 4 &&
+      segments.every(segment => segment.length > 0 && segment.length <= 120 && !segment.startsWith('.'))
     : relativePath.startsWith(`${REFERENCE_CATEGORY}/`) && segments.length === 2 && filename.length > 0
 
   if (!pathLooksValid || relativePath.length > MAX_REFERENCE_PATH_LENGTH || relativePath.includes('..')) {

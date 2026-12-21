@@ -19,12 +19,14 @@ import { registerComfyRoutes } from '../api/comfy.js'
 import { registerFeedbackRoutes } from '../api/feedback.js'
 import { registerFaceRoutes } from '../api/face.js'
 import { registerFileRoutes } from '../api/files.js'
+import { registerGalleryRoutes } from '../api/gallery.js'
 import { registerUploadRoutes } from '../api/uploads.js'
 import { registerHistoryRoutes } from '../api/history.js'
 import { registerImageRoutes } from '../api/images.js'
 import { registerPromptRoutes } from '../api/prompts.js'
 import { registerMonitorRoutes } from '../api/monitor.js'
 import { ConcurrencyStore } from './control/concurrency-store.js'
+import { ModelCatalog } from './control/model-catalog.js'
 import { FeedbackStore } from '../services/feedback-store.js'
 import { QuotaStore } from './control/quota-store.js'
 import { RateLimiter } from './control/rate-limiter.js'
@@ -46,6 +48,10 @@ import { UsageStore } from '../services/usage-store.js'
 import { UserStore } from '../services/user-store.js'
 import { RealtimeMonitor } from '../services/realtime-monitor.js'
 import { comfyLifecycle, initComfyLifecycle } from './products/images/comfy-lifecycle.js'
+import { GalleryStore } from './products/gallery/gallery-store.js'
+import { GalleryIndexer } from './products/gallery/gallery-indexer.js'
+import { GalleryClassifier } from './products/gallery/gallery-classifier.js'
+import { GalleryThumbnailService } from './products/gallery/gallery-media.js'
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -184,6 +190,18 @@ const gate = new SerialGate(concurrency.get())
 // 后台保存的上游地址（settings.json）优先于 MAGPIE_BASE_URL，改完即时生效
 const settings = new SettingsStore(dataDir)
 await settings.init()
+const gallery = new GalleryStore(join(dataDir, 'gallery.db'))
+await gallery.init(message => app.log.warn(message))
+const galleryThumbnails = new GalleryThumbnailService(join(dataDir, 'gallery-cache', 'thumbnails'))
+const galleryClassifier = new GalleryClassifier({
+  store: gallery,
+  storage,
+  settings,
+  modelCatalog: new ModelCatalog(),
+  isGenerationActive: () => gate.isBusy,
+  log: message => app.log.info(message),
+})
+const galleryIndexer = new GalleryIndexer(storageDirectory, gallery, message => app.log.info(message))
 // ComfyUI 生命周期：只登记设置与空闲检查器，不在这里启动服务
 initComfyLifecycle(settings, (message, meta) => app.log.info(meta ?? {}, message))
 // 版本检查：进程内缓存，桌面端轮询也不会反复打发布源
@@ -249,6 +267,7 @@ async function shutdown(reason: string): Promise<void> {
     // 请求日志是防抖写盘，退出前补一次，别丢掉最后几条
     await requestLog.flush()
   } catch {}
+  galleryClassifier.stop()
   try {
     // 只关闭本服务自己启动的 ComfyUI；用户手动开的实例不动
     await comfyLifecycle.shutdown()
@@ -281,15 +300,26 @@ registerImageRoutes(app, {
   usage,
   quotas,
   settings,
+  gallery,
+  onGalleryImageRegistered: () => galleryClassifier.notifyImageAdded(),
   monitor: realtimeMonitor,
   requestLog,
 })
-registerPromptRoutes(app, { settings, requestLog })
-registerFileRoutes(app, { storage })
+registerPromptRoutes(app, { settings, requestLog, gallery })
+registerFileRoutes(app, { storage, gallery })
+registerGalleryRoutes(app, {
+  store: gallery,
+  storage,
+  thumbnails: galleryThumbnails,
+  classifier: galleryClassifier,
+  indexer: galleryIndexer,
+  settings,
+  usage,
+})
 registerUploadRoutes(app, { storage })
 registerStyleRoutes(app, { library: styleLibrary })
 registerProjectRoutes(app, { projects })
-registerHistoryRoutes(app, { usage, quotas })
+registerHistoryRoutes(app, { usage, quotas, gallery })
 registerMonitorRoutes(app, {
   traffic,
   rateLimiter,
@@ -356,10 +386,16 @@ await registerStaticRoutes(app, webDirectory, faceAssetsDirectory)
 
 // Fastify 关闭时同步关掉日志流，保证最后几行不丢（addHook 必须在 listen 之前注册）
 app.addHook('onClose', async () => {
+  galleryClassifier.stop()
+  await gallery.close()
   await closeLogStream()
 })
 
 await app.listen({ host: config.host, port: config.port })
+await galleryClassifier.start()
+void galleryIndexer.index(await usage.entries())
+  .then(() => galleryClassifier.notifyImageAdded())
+  .catch(error => app.log.warn(error, '画廊初始索引失败'))
 
 // 局域网排查第一条线索：监听地址决定别人能不能连，回环时直接点出来
 app.log.info(`监听地址: ${config.host}:${config.port}`)
