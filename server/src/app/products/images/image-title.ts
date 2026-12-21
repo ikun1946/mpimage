@@ -235,9 +235,33 @@ const DESIGN_GARMENTS = [
   '厨娘装', '广袖襦裙', '齐胸襦裙', '长袍', '襦裙', '铠甲', '盔甲',
   '礼服', '校服', '道袍', '汉服', '西装', '旗袍', '风衣', '制服',
 ]
+const DESIGN_NAMED_SUBJECT =
+  /(?:^|[，,。；;\n])\s*(?:单体|原创|概念|一只|一个|一名|一位|这只|这位)?([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:角色|生物|怪物|人物)?(?:设定图|设计图|设定稿)/u
+const ANIMAL_CLASSIFIER_LEAD = /^[只条位名个匹]/
+const GENERIC_DESIGN_SUBJECTS = new Set([
+  '角色', '人物', '生物', '怪物', '主体', '形象', '造型', '设计', '设定',
+  '服装', '服饰', '男性', '女性', '男子', '女子',
+])
 
 function firstPresentLabel(source: string, definitions: Array<[string, RegExp]>): string {
   return definitions.find(([, pattern]) => pattern.test(source))?.[0] || ''
+}
+
+function findNamedDesignSubject(source: string, genre: string): string {
+  const match = DESIGN_NAMED_SUBJECT.exec(source)
+  if (!match?.[1]) return ''
+  let subject = match[1].replace(TITLE_COUNTER_LEAD, '')
+  if (genre) subject = subject.split(genre).join('')
+  if ([...subject].length < 2) return ''
+  if (/(?:科|目|属)(?:掠食|猎食|伏击)/.test(subject)) return ''
+  if (
+    STYLE_ONLY_TITLES.has(subject) ||
+    GENERIC_DESIGN_SUBJECTS.has(subject) ||
+    BAD_TITLE_WORDS.test(subject)
+  ) {
+    return ''
+  }
+  return subject
 }
 
 function designViewTitle(source: string): string {
@@ -250,18 +274,28 @@ function designViewTitle(source: string): string {
     : /女性|女装|女生|女子|少女/.test(source)
       ? '女装'
       : ''
+  const namedSubject = findNamedDesignSubject(source, genre)
   const explicitSubject = findConceptSubject(source)
   const subject =
     garment ||
+    namedSubject ||
     explicitSubject ||
     gender ||
     (/服装|服饰|穿搭|衣着/.test(source) ? '服装' : '角色')
-  const candidates = [
-    `${genre}${subject}${view}`,
-    `${subject}${view}`,
-    `${genre}${subject}`,
-    `角色${view}`,
-  ]
+  const candidates =
+    namedSubject && !garment
+      ? [
+          `${genre}${subject}`,
+          `${genre}${subject}${view}`,
+          `${subject}${view}`,
+          `角色${view}`,
+        ]
+      : [
+          `${genre}${subject}${view}`,
+          `${subject}${view}`,
+          `${genre}${subject}`,
+          `角色${view}`,
+        ]
   for (const candidate of candidates) {
     const title = usableTitle(candidate, source)
     if (title) return title
@@ -368,7 +402,12 @@ function findConceptSubject(source: string): string {
   if (direct) return direct
   const match = /([\p{Script=Han}]{0,2}(?:猫|犬|鹿|鹤|鸟|马|狐|龙|凤|鱼))/u.exec(source)
   if (!match?.[1]) return ''
-  const value = match[1].split('的').pop()?.replace(/^[一二两三四五六七八九十几只条位名个匹]+/, '') || ''
+  const value =
+    match[1]
+      .split('的')
+      .pop()
+      ?.replace(ANIMAL_CLASSIFIER_LEAD, '')
+      .replace(TITLE_COUNTER_LEAD, '') || ''
   return compactHead(value, 4)
 }
 

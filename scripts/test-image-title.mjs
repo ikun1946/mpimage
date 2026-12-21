@@ -26,11 +26,22 @@ const PASSWORD = 'title-test-password'
 
 const facePrompt =
   '严格参考图片2中的白膜的脸型和五官位置，将图片1中的角色的脸型和五官位置改为图片2白膜的脸型和五官位置，其余保持图片1中的不变'
+const creatureDesignPrompt =
+  '正向提示词：\n单体阴影猎手角色设定图，写实电影级生物概念设计，末日生存游戏怪物图鉴风格。主体是一只适应暗处伏击的四足猫科掠食怪物。'
 
 assert.equal(fallbackImageTitle(facePrompt), '面部调整')
 assert.equal(fallbackImageTitle('将图1的人物服装换成图2的人物服装，人物脸型和五官保持不变'), '服装调整')
 assert.equal(fallbackImageTitle('按以下提示词修改图片光影，场景不要过于暗'), '光影调整')
 assert.equal(fallbackImageTitle('月下的白鹿站在雪地里，冷蓝色调，电影感光影'), '月下白鹿')
+assert.equal(fallbackImageTitle(creatureDesignPrompt), '末日阴影猎手')
+assert.equal(shortPromptTitle(creatureDesignPrompt), '末日阴影猎手')
+assert.notEqual(fallbackImageTitle('末日生存设定图，主体是一只四足猫科掠食怪物'), '末日足猫设定')
+assert.equal(fallbackImageTitle('一只白猫角色设定图，白色无缝背景'), '白猫')
+assert.equal(shortPromptTitle('一只白猫角色设定图，白色无缝背景'), '白猫')
+assert.equal(fallbackImageTitle('女性修仙角色设定图，白色无缝背景'), '修仙女装设定')
+assert.equal(shortPromptTitle('女性修仙角色设定图，白色无缝背景'), '修仙女装设定')
+assert.equal(fallbackImageTitle('古风剑客角色设定图，白色无缝背景'), '古风剑客设定')
+assert.equal(shortPromptTitle('古风剑客角色设定图，白色无缝背景'), '古风剑客设定')
 assert.equal(IMAGE_TITLE_MAX_CHARS, 8)
 assert.equal([...sanitizeImageTitle('一二三四五六七八九十')].join(''), '一二三四五六七八')
 
@@ -52,6 +63,7 @@ const summaryCases = [
   ['白色无缝纯色背景，画面为一位古风仙侠世界观的大师兄脸部特写，正面略偏的机位', '仙侠大师兄'],
   ['原创异世界武器，白色泰拉石战镰，哥布林十夫长所持有', '泰拉石战镰'],
   ['一整套男性修仙角色服装彩色二视图设定稿，纯白色无缝背景', '修仙男装二视图'],
+  [creatureDesignPrompt, '末日阴影猎手'],
 ]
 for (const [prompt, expected] of summaryCases) {
   assert.equal(fallbackImageTitle(prompt), expected, `服务端标题兜底不符合预期：${expected}`)
@@ -240,6 +252,17 @@ try {
   assert.equal(enabledImage.name, '优雅标题')
   assert.equal(chatCalls, 1)
 
+  chatReplies.push('末日生存游戏怪物图鉴风格', '末日生存游戏怪物图鉴风格')
+  const creatureImage = await api('/api/images', {
+    method: 'POST',
+    body: {
+      ...imageRequest(),
+      prompt: creatureDesignPrompt,
+    },
+  })
+  assert.equal(creatureImage.name, '末日阴影猎手')
+  assert.equal(chatCalls, 3)
+
   await api('/api/admin/upstream', {
     method: 'PUT',
     body: { baseUrl: mockBase, titleModel: TITLE_MODEL_DISABLED },
@@ -247,17 +270,18 @@ try {
   const disabledSettings = await api('/api/admin/upstream')
   assert.equal(disabledSettings.titleModelDisabled, true)
   assert.equal(disabledSettings.titleModelOverride, TITLE_MODEL_DISABLED)
-  assert.equal(chatCalls, 1)
+  assert.equal(chatCalls, 3)
 
   const disabledImage = await api('/api/images', {
     method: 'POST',
     body: imageRequest(),
   })
   assert.equal(disabledImage.name, '面部调整')
-  assert.equal(chatCalls, 1, '关闭标题模型后不应再请求对话模型')
+  assert.equal(chatCalls, 3, '关闭标题模型后不应再请求对话模型')
 
   console.log('✓ 后台接口：标题模型可保存为关闭，并返回明确的关闭状态')
   console.log('✓ 生图链路：关闭后直接使用本地短名，对话模型请求次数保持不变')
+  console.log('✓ 模型失败回退：完整怪物设计提示词不再生成“末日足猫设定”')
 } finally {
   try {
     await fetch(`${base}/api/shutdown`, {

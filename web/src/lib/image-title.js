@@ -36,8 +36,14 @@ const INSTRUCTION_HINTS = [
   [/姿势|动作|站姿|坐姿|身材|体态|身形/, '姿态调整'],
   [/画幅|画布比例|画面比例|构图|视角/, '构图调整'],
 ]
-const GENRES = [['仙侠', /仙侠/], ['修仙', /修仙/], ['古风', /古风|国风/], ['科幻', /科幻/], ['赛博', /赛博/], ['奇幻', /奇幻/], ['现代', /现代/], ['校园', /校园/]]
+const GENRES = [['仙侠', /仙侠/], ['修仙', /修仙/], ['古风', /古风|国风/], ['科幻', /科幻/], ['赛博', /赛博/], ['奇幻', /奇幻/], ['现代', /现代/], ['校园', /校园/], ['机甲', /机甲/], ['末日', /末日/]]
 const SUBJECTS = ['大师兄', '大师姐', '蛇族神明', '仙子', '女神', '神明', '少女', '女子', '男子', '少年', '老者', '公子', '书生', '剑客', '侠客', '美人', '美女', '帅哥', '白鹿', '仙鹤', '橘猫']
+const NAMED_DESIGN_SUBJECT =
+  /(?:^|[，,。；;\n])\s*(?:单体|原创|概念|一只|一个|一名|一位|这只|这位)?([\p{Script=Han}A-Za-z0-9]{2,8}?)(?:角色|生物|怪物|人物)?(?:设定图|设计图|设定稿)/u
+const GENERIC_DESIGN_SUBJECTS = new Set([
+  '角色', '人物', '生物', '怪物', '主体', '形象', '造型', '设计', '设定',
+  '服装', '服饰', '男性', '女性', '男子', '女子',
+])
 const OBJECTS = ['泰拉石战镰', '广袖襦裙', '齐胸襦裙', '厨娘装', '油纸伞', '战镰', '襦裙', '长袍', '铠甲', '盔甲', '斩马刀', '大砍刀', '砍刀', '长剑', '长弓', '古琴', '折扇', '团扇', '茶席', '灯笼', '礼服', '旗袍', '汉服']
 const SETTINGS = [['江南园林', /江南[^，。\n]{0,8}园林/], ['园林', /园林|庭院/], ['江南', /江南/], ['竹林', /竹林/], ['雪地', /雪地|雪原/], ['雨巷', /雨巷/], ['山林', /山林|山间/], ['湖畔', /湖畔|湖边/], ['宫殿', /宫殿|皇宫/], ['校园', /校园|教室/], ['街巷', /街巷|街道/], ['书房', /书房/], ['茶室', /茶室/], ['小屋', /小屋|木屋/], ['窗台', /窗台/]]
 const TIMES = [['月夜', /月夜|月下|月光/], ['雪夜', /雪夜/], ['雨夜', /雨夜/], ['清晨', /清晨|早晨/], ['黄昏', /黄昏|夕阳|落日/], ['夜景', /夜景|夜晚|夜色/]]
@@ -188,12 +194,32 @@ function designView(source) {
   if (!view) return ''
   const genre = GENRES.find(([, pattern]) => pattern.test(source))?.[0] || ''
   const garment = ['厨娘装', '广袖襦裙', '齐胸襦裙', '长袍', '襦裙', '铠甲', '盔甲', '礼服', '校服', '道袍', '汉服', '西装', '旗袍'].find(item => source.includes(item)) || ''
-  const subject = garment || SUBJECTS.find(item => source.includes(item)) || (/男性|男装|男子/.test(source) ? '男装' : /女性|女装|女子|少女/.test(source) ? '女装' : /服装|服饰/.test(source) ? '服装' : '角色')
-  for (const candidate of [`${genre}${subject}${view}`, `${subject}${view}`, `${genre}${subject}`, `角色${view}`]) {
+  const namedSubject = namedDesignSubject(source, genre)
+  const subject = garment || namedSubject || SUBJECTS.find(item => source.includes(item)) || (/男性|男装|男子/.test(source) ? '男装' : /女性|女装|女子|少女/.test(source) ? '女装' : /服装|服饰/.test(source) ? '服装' : '角色')
+  const candidates = namedSubject && !garment
+    ? [`${genre}${subject}`, `${genre}${subject}${view}`, `${subject}${view}`, `角色${view}`]
+    : [`${genre}${subject}${view}`, `${subject}${view}`, `${genre}${subject}`, `角色${view}`]
+  for (const candidate of candidates) {
     const title = usable(candidate, source)
     if (title) return title
   }
   return ''
+}
+
+function namedDesignSubject(source, genre) {
+  const match = NAMED_DESIGN_SUBJECT.exec(source)
+  if (!match?.[1]) return ''
+  let subject = match[1].replace(COUNTER_LEAD, '')
+  if (genre) subject = subject.split(genre).join('')
+  if ([...subject].length < 2) return ''
+  if (
+    /(?:科|目|属)(?:掠食|猎食|伏击)/.test(subject) ||
+    STYLE_ONLY.has(subject) ||
+    GENERIC_DESIGN_SUBJECTS.has(subject)
+  ) {
+    return ''
+  }
+  return subject
 }
 
 function normalizeSubject(raw) {
