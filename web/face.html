@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>画境 · 捏脸</title>
-  <meta name="description" content="按脸型、眼睛、发型、妆容四大维度搭建角色面部，实时生成可直接使用的中英提示词。">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23425a46'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='%23fffdf8' font-family='serif'%3E境%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="按脸型、眼睛、发型、妆容四大模块搭建角色面部，实时生成可直接使用的中英提示词。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233d5945'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='%23fffdf8' font-family='serif'%3E境%3C/text%3E%3C/svg%3E">
   <script>
     ;(function () {
       try {
@@ -30,10 +30,7 @@
     })()
   </script>
   <link rel="stylesheet" href="/src/ui/tokens.css">
-  <link rel="stylesheet" href="/src/face-app/styles/app.css">
-  <link rel="stylesheet" href="/src/face-app/styles/cards.css">
-  <link rel="stylesheet" href="/src/face-app/styles/panel.css">
-  <link rel="stylesheet" href="/src/face-app/styles/huajing.css">
+  <link rel="stylesheet" href="/src/face-app/styles/atelier.css">
 </head>
 <body class="is-booting">
   <div class="face-loading" id="face-loading">
@@ -43,57 +40,86 @@
       <p>确认登录状态，并读取服务端卡片目录…</p>
     </div>
   </div>
-  <svg class="sprite" aria-hidden="true">
-    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
-    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></symbol>
-    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5H6a2 2 0 0 0-2 2v9"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
-    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9h10a5 5 0 0 1 0 10H8M4 9l4-4M4 9l4 4"/></symbol>
-    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></symbol>
-    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10h-5"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9H10a5 5 0 0 0 0 10h5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/><path d="M18.5 15.5l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z"/></symbol>
-    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 4h4v4M20 4l-6 6M4 20l6-6M16 20h4v-4M20 20l-6-6M4 4l6 6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 15v4h14v-4"/></symbol>
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L16 8M14 4l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM19 12l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
-    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 4h4v4M20 4l-6 6M4 20l6-6M16 20h4v-4M20 20l-6-6M4 4l6 6"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-2.6V20a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-1.8-1.8.1-.1A1.7 1.7 0 0 0 8 15a1.7 1.7 0 0 0-1.6-1H6v-2.6h.4A1.7 1.7 0 0 0 8 10a1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1A1.7 1.7 0 0 0 11.4 6 1.7 1.7 0 0 0 12.4 4.4V4h2.6v.4a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v2.6H21a1.7 1.7 0 0 0-1.6 1z"/></symbol>
+    <symbol id="i-face" viewBox="0 0 24 24"><path d="M12 3.5c4.7 0 7.8 3.5 7.8 8.2 0 5.3-3.4 8.8-7.8 8.8s-7.8-3.5-7.8-8.8C4.2 7 7.3 3.5 12 3.5Z"/><path d="M9 10.2h.01M15 10.2h.01M9.2 14.6c1.6 1.4 4 1.4 5.6 0"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+    <symbol id="i-hair" viewBox="0 0 24 24"><path d="M5 20c-.8-4-.4-8 1.2-11.2C7.8 5.9 9.7 4 12 4s4.2 1.9 5.8 4.8C19.4 12 19.8 16 19 20"/><path d="M8.4 20c-.5-3-.3-5.6.4-7.9.6-2 1.8-3.3 3.2-3.3s2.6 1.3 3.2 3.3c.7 2.3.9 4.9.4 7.9"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14.5 4.5 19.5 9.5 9 20l-5-.5L3.5 15z"/><path d="m12.5 6.5 5 5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6h.01"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17z"/><path d="M12 10v4.5M12 16.8h.01"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></symbol>
   </svg>
 
   <header class="topbar">
-    <a class="back-link" href="/batch.html" title="返回创作台" aria-label="返回创作台">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"></path><path d="m11 6-6 6 6 6"></path></svg>
-      <span>创作台</span>
-    </a>
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M12 25c0-7 3.6-12 8-12s8 5 8 12" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M15.5 18.5h2.2M22.3 18.5h2.2M17.6 24.6c1.5 1 3.3 1 4.8 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-      </span>
-      <span class="brand-text">
-        <strong>画境 · 捏脸</strong>
-        <small>FACE ATELIER</small>
-      </span>
+    <div class="tb-left">
+      <a class="back-link icon-btn" id="back-link" href="/batch.html" title="返回创作台" aria-label="返回创作台">
+        <svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>
+      </a>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">境</span>
+        <span class="brand-name">画境<em>·</em>捏脸</span>
+      </div>
+      <span class="tb-divider"></span>
+      <input class="scheme-input" id="scheme-name" value="未命名角色" aria-label="方案名称" maxlength="40" spellcheck="false">
+      <span class="tb-mobile-title" id="mobile-title">未命名角色</span>
+      <span class="save-state" id="save-state"><i></i><span>已保存</span></span>
     </div>
 
-    <div class="scheme">
-      <input id="scheme-name" class="scheme-name" value="未命名角色" aria-label="方案名称" maxlength="40" spellcheck="false">
-      <span id="save-state" class="save-state">已自动保存</span>
-    </div>
+    <div class="tb-right">
+      <button class="icon-btn" id="undo-btn" type="button" title="撤销（Ctrl/⌘ Z）" aria-label="撤销" disabled>
+        <svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>
+      </button>
+      <button class="icon-btn" id="redo-btn" type="button" title="重做（Shift + Ctrl/⌘ Z）" aria-label="重做" disabled>
+        <svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg>
+      </button>
+      <span class="tb-divider"></span>
 
-    <div class="top-actions">
-      <label class="style-select">
-        <span>视觉风格</span>
+      <label class="pill-btn style-select tb-style" title="视觉风格">
+        <span class="swatch-dot" aria-hidden="true"></span>
         <select id="visual-style" aria-label="视觉风格"></select>
+        <svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg>
       </label>
-      <button class="btn ghost" id="open-presets" type="button"><svg><use href="#i-spark"/></svg>预设</button>
+
+      <button class="pill-btn" id="open-presets" type="button" title="从预设开始">
+        <svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>
+        <span class="lbl">预设</span>
+      </button>
+
       <div class="random-control">
-        <button class="btn ghost random-btn" id="randomize-btn" type="button" title="随机生成一套角色参数"><svg><use href="#i-shuffle"/></svg><span>随机</span></button>
-        <button class="icon-btn random-settings-btn" id="random-settings-btn" type="button"
-          aria-label="随机设置" aria-haspopup="dialog" aria-expanded="false" title="随机设置"><svg><use href="#i-settings"/></svg></button>
+        <button class="pill-btn split-main" id="randomize-btn" type="button" title="随机生成一套角色参数">
+          <svg class="ic" aria-hidden="true"><use href="#i-shuffle"/></svg>
+          <span class="lbl">随机</span>
+        </button>
+        <button class="pill-btn split-caret" id="random-settings-btn" type="button"
+          aria-label="随机设置" aria-haspopup="dialog" aria-expanded="false" title="随机设置">
+          <svg class="ic sm" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
         <div class="random-popover" id="random-settings" role="dialog" aria-label="随机设置" hidden>
           <div class="random-popover-head">
             <strong>随机设置</strong>
@@ -104,7 +130,7 @@
               <b>性别范围</b>
               <small id="random-scope-state">同性优先，含中性</small>
             </div>
-            <div class="random-scope" id="random-gender-scope" role="radiogroup" aria-label="随机性别范围">
+            <div class="random-scope seg" id="random-gender-scope" role="radiogroup" aria-label="随机性别范围">
               <span class="seg-thumb" aria-hidden="true"></span>
               <button type="button" role="radio" data-random-scope="any" aria-checked="false">不限</button>
               <button type="button" role="radio" data-random-scope="mixed" aria-checked="true">同性 + 中性</button>
@@ -114,205 +140,305 @@
           <p id="random-gender-hint">当前：女性呈现</p>
         </div>
       </div>
-      <button class="btn ghost" id="new-scheme" type="button"><svg><use href="#i-plus"/></svg>新建</button>
-      <div class="menu-wrap">
-        <button class="btn ghost" id="more-btn" type="button" aria-haspopup="menu"><svg><use href="#i-menu"/></svg>方案</button>
-        <div class="menu" id="more-menu" hidden>
-          <button data-act="duplicate">复制当前方案</button>
-          <button data-act="rename">重命名</button>
-          <button data-act="import">导入 JSON</button>
-          <button data-act="delete" class="danger">删除当前方案</button>
-        </div>
-      </div>
-      <button class="btn gold" id="export-btn" type="button" aria-haspopup="menu"><svg><use href="#i-download"/></svg>导出<svg class="caret"><use href="#i-chevron"/></svg></button>
-      <div class="menu" id="export-menu" hidden>
-        <button data-act="copy-full">复制完整提示词</button>
-        <button data-act="copy-negative">复制负向提示词</button>
-        <button data-act="export-md">导出 Markdown</button>
-        <button data-act="export-json">导出 JSON</button>
-      </div>
-      <button class="btn moss" id="handoff-btn" type="button" title="把当前提示词带入自由创作">
-        <svg><use href="#i-arrow"/></svg>带入自由创作
+
+      <button class="icon-btn tb-more" id="more-btn" type="button" title="更多方案操作" aria-label="更多方案操作" aria-haspopup="menu" aria-expanded="false">
+        <svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>
       </button>
-      <button class="icon-btn" id="open-search" type="button" aria-label="搜索特征"><svg><use href="#i-search"/></svg></button>
+
+      <button class="pill-btn tb-prompt" id="prompt-toggle" type="button" aria-controls="panel">
+        <svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>
+        <span>提示词</span>
+        <b id="prompt-toggle-count">0</b>
+      </button>
+
+      <button class="icon-btn tb-theme" id="theme-btn" type="button" title="切换浅色 / 深色" aria-label="切换主题" aria-pressed="false">
+        <svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
     </div>
   </header>
 
   <div class="workspace">
-    <aside class="sidebar" id="sidebar">
-      <div class="side-search">
-        <svg class="search-ico"><use href="#i-search"/></svg>
-        <input id="side-search-input" type="search" placeholder="搜索中英文名称、别名" aria-label="搜索特征">
+    <aside class="rail" id="rail" aria-label="模块与维度">
+      <div class="search-box">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="side-search-input" type="search" placeholder="搜索特征、别名…" aria-label="筛选当前维度" autocomplete="off">
         <kbd>/</kbd>
       </div>
-
-      <div class="quick-row">
-        <button class="quick-chip" data-quick="favorites" type="button"><svg><use href="#i-star"/></svg>收藏</button>
-        <button class="quick-chip" data-quick="recent" type="button">最近使用</button>
+      <div class="rail-scroll">
+        <nav class="rail-nav" id="nav" aria-label="维度导航"></nav>
       </div>
-
-      <div class="mobile-groups" id="mobile-groups" aria-label="模块分组"></div>
-      <nav class="nav" id="nav" aria-label="维度导航"></nav>
-
-      <section class="role-card">
-        <header>
-          <span>角色设定</span>
-          <small>可选</small>
-        </header>
-        <div class="role-grid">
-          <label>性别呈现
-            <select id="gender">
-              <option value="女性呈现">女性呈现</option>
-              <option value="男性呈现">男性呈现</option>
-              <option value="中性呈现">中性呈现</option>
-              <option value="">不指定</option>
-            </select>
-          </label>
-          <label>年龄段
-            <select id="age">
-              <option value="青年">青年</option>
-              <option value="成年">成年</option>
-              <option value="中年">中年</option>
-              <option value="">不指定</option>
-            </select>
-          </label>
-          <label class="full">角色定位
-            <input id="role" type="text" placeholder="如：清冷女帝 / 少年剑客" maxlength="30">
-          </label>
-          <label class="full">补充描述
-            <textarea id="custom-notes" rows="2" placeholder="手动补充：指定的泪痣位置、特殊纹样、必须保留的细节……"></textarea>
-          </label>
-        </div>
-      </section>
+      <section class="role-mini" id="role-mini"></section>
     </aside>
 
-    <main class="stage">
-      <div class="stage-head">
-        <div class="crumbs">
-          <span id="crumb-group">脸型与面部结构</span>
-          <svg><use href="#i-chevron"/></svg>
-          <span class="muted" id="crumb-count">12 个维度</span>
-        </div>
-        <div class="head-row">
-          <div>
-            <h1 id="cat-title">整体脸型</h1>
-            <p id="cat-blurb">决定角色辨识度的外轮廓；先定型，再叠加骨相与软组织。</p>
+    <main class="stage" id="stage">
+      <div class="stage-nav" id="stage-nav"></div>
+      <section class="picker" id="picker" aria-label="特征取材">
+        <header class="picker-head" id="picker-head">
+          <div class="ph-main">
+            <p class="ph-eyebrow"><span id="crumb-group"></span> · <span id="crumb-index"></span></p>
+            <div class="ph-title-row">
+              <h2 class="ph-title" id="cat-title">整体脸型</h2>
+              <span class="mode-pill" id="cat-mode">单选</span>
+            </div>
+            <p class="ph-blurb" id="cat-blurb"></p>
           </div>
-          <div class="head-side">
-            <span class="mode-badge" id="cat-mode">单选</span>
-            <button class="text-btn reset-blank" id="reset-all" type="button">恢复空白</button>
-            <button class="text-btn" id="clear-category" type="button">清空本维度</button>
+          <div class="ph-actions">
+            <div class="strength-box" id="strength-box" title="强度只作用于已选特征">
+              <span>强度</span>
+              <div class="strength-step" id="strength-step"></div>
+            </div>
+            <button class="ghost-btn" id="clear-category" type="button">
+              <svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>清空本维度
+            </button>
           </div>
-        </div>
-        <div class="mood-row" id="mood-row"></div>
-      </div>
+        </header>
 
-      <div class="cards-wrap">
-        <div class="cards" id="cards"></div>
-        <div class="empty" id="empty" hidden>
-          <svg><use href="#i-search"/></svg>
-          <h3>没有匹配的特征</h3>
-          <p>换个关键词，或清除气质筛选再试。</p>
-          <button class="btn ghost" id="reset-filter" type="button">清除筛选</button>
+        <div class="filter-row" id="filter-row">
+          <div class="seg" id="filter-seg" role="tablist" aria-label="筛选特征">
+            <button type="button" data-filter="all" class="is-active">全部</button>
+            <button type="button" data-filter="favorites">收藏</button>
+            <button type="button" data-filter="recent">最近</button>
+          </div>
+          <div class="mood-row" id="mood-row"></div>
+          <span class="filter-count" id="filter-count"></span>
         </div>
-      </div>
 
-      <footer class="stage-foot">
-        <span id="selection-summary">尚未选择</span>
-        <span class="dot"></span>
-        <span id="coverage">参考图 358 / 595</span>
-      </footer>
+        <div class="gallery" id="cards"></div>
+        <div class="empty-state" id="empty" hidden>
+          <strong>当前筛选下没有匹配的特征</strong>
+          <span>换个气质标签，或清除筛选后查看全部选项。</span>
+          <button class="btn-ghost" id="reset-filter" type="button">清除筛选</button>
+        </div>
+
+        <footer class="picker-foot" id="picker-foot">
+          <span class="pf-current" id="selection-summary">本维度尚未选择</span>
+          <span class="pf-nav">
+            <span class="pf-coverage" id="coverage"></span>
+            <button class="text-link reset-blank" id="reset-all" type="button">恢复空白</button>
+            <button class="ghost-btn round" type="button" data-step-cat="-1" aria-label="上一维度">
+              <svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+            </button>
+            <button class="ghost-btn round" type="button" data-step-cat="1" aria-label="下一维度">
+              <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+            </button>
+          </span>
+        </footer>
+      </section>
     </main>
 
-    <aside class="panel" id="panel">
-      <div class="panel-head">
+    <aside class="dossier" id="panel" aria-label="提示词与输出">
+      <header class="dos-head">
         <div>
           <h2>提示词</h2>
-          <p>内容随选择自动生成，只读；可以滚动、全选和复制。</p>
+          <p class="dos-sub" id="dos-sub">随选择实时生成</p>
         </div>
-        <button class="icon-btn panel-close" id="panel-close" type="button" aria-label="收起提示词"><svg><use href="#i-close"/></svg></button>
-      </div>
-
-      <div class="conflict-box" id="conflict-box" hidden></div>
-
-      <div class="tabs" role="tablist" aria-label="提示词类型">
-        <button class="tab is-active" data-tab="full" role="tab" aria-selected="true">完整提示词</button>
-        <button class="tab" data-tab="negative" role="tab" aria-selected="false">负向</button>
-        <button class="tab" data-tab="structure" role="tab" aria-selected="false">结构化设定</button>
-        <button class="tab" data-tab="refs" role="tab" aria-selected="false">参考图</button>
-      </div>
-
-      <div class="modes" id="modes">
-        <div class="seg" data-group="lang" role="group" aria-label="语言">
-          <span class="seg-thumb" aria-hidden="true"></span>
-          <button data-val="zh" class="is-active">中文</button>
-          <button data-val="en">English</button>
-          <button data-val="both">双语</button>
+        <div class="dos-head-actions">
+          <button class="icon-btn" id="output-settings-btn" type="button" title="输出设置" aria-label="输出设置" aria-expanded="false">
+            <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>
+          </button>
+          <button class="icon-btn dos-close" id="panel-close" type="button" title="收起" aria-label="收起提示词">
+            <svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
         </div>
-        <div class="seg" data-group="length" role="group" aria-label="长度">
-          <span class="seg-thumb" aria-hidden="true"></span>
-          <button data-val="full" class="is-active">完整</button>
-          <button data-val="compact">精简</button>
-        </div>
-        <div class="seg" data-group="shot" role="group" aria-label="用途">
-          <span class="seg-thumb" aria-hidden="true"></span>
-          <button data-val="portrait" class="is-active">半身参考</button>
-          <button data-val="headshot">定妆照</button>
-          <button data-val="turnaround">三视图</button>
-        </div>
-      </div>
+      </header>
 
-      <div class="editor" id="editor-full">
-        <textarea id="prompt-full" spellcheck="false" readonly aria-readonly="true"
-          title="由所选特征自动生成，不能直接编辑" aria-label="完整提示词，只读"></textarea>
-        <div class="manual-badge" id="manual-full" hidden>
-          已手动编辑
-          <button type="button" data-restore="full"><svg><use href="#i-undo"/></svg>恢复自动生成</button>
-        </div>
-      </div>
-
-      <div class="editor" id="editor-negative" hidden>
-        <textarea id="prompt-negative" spellcheck="false" readonly aria-readonly="true"
-          title="由所选特征自动生成，不能直接编辑" aria-label="负向提示词，只读"></textarea>
-        <div class="manual-badge" id="manual-negative" hidden>
-          已手动编辑
-          <button type="button" data-restore="negative"><svg><use href="#i-undo"/></svg>恢复自动生成</button>
+      <div class="popover-card output-settings" id="output-settings" hidden>
+        <p class="pop-title">输出设置</p>
+        <div class="modes" id="modes">
+          <div class="pop-group">
+            <p class="pop-label">语言</p>
+            <div class="seg" data-group="lang" role="group" aria-label="语言">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button type="button" data-val="zh" class="is-active">中文</button>
+              <button type="button" data-val="en">English</button>
+              <button type="button" data-val="both">双语</button>
+            </div>
+          </div>
+          <div class="pop-group">
+            <p class="pop-label">篇幅</p>
+            <div class="seg" data-group="length" role="group" aria-label="长度">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button type="button" data-val="full" class="is-active">完整</button>
+              <button type="button" data-val="compact">精简</button>
+            </div>
+          </div>
+          <div class="pop-group">
+            <p class="pop-label">构图</p>
+            <div class="seg" data-group="shot" role="group" aria-label="用途">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button type="button" data-val="portrait" class="is-active">半身参考</button>
+              <button type="button" data-val="headshot">定妆照</button>
+              <button type="button" data-val="turnaround">三视图</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="structure" id="structure" hidden></div>
-      <div class="refs" id="refs" hidden></div>
+      <div class="dos-meta" id="dos-meta">
+        <span class="meta-chip style" id="dos-style"></span>
+        <button class="meta-chip" id="output-settings-pill" type="button" title="输出设置">
+          <span id="dos-output-summary"></span>
+          <svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
+        <button class="meta-chip" id="role-settings-btn" type="button" title="编辑角色设定">角色设定</button>
+      </div>
 
-      <div class="panel-foot">
-        <div class="counts"><span id="char-count">0 字</span><span id="neg-count" hidden>0 词</span></div>
-        <div class="foot-actions">
-          <button class="btn ghost sm" id="copy-btn" type="button"><svg><use href="#i-copy"/></svg><span>复制</span></button>
-          <button class="btn gold sm" id="export-md-btn" type="button"><svg><use href="#i-download"/></svg>Markdown</button>
+      <div class="dos-tabs tabs" id="dos-tabs" role="tablist" aria-label="提示词类型">
+        <button class="dos-tab tab is-active" type="button" role="tab" aria-selected="true" data-tab="full">提示词</button>
+        <button class="dos-tab tab" type="button" role="tab" aria-selected="false" data-tab="selected">已选清单 <em id="selected-tab-count">0</em></button>
+        <button class="dos-tab tab" type="button" role="tab" aria-selected="false" data-tab="negative">负向</button>
+        <button class="dos-tab tab" type="button" role="tab" aria-selected="false" data-tab="structure">结构化</button>
+        <button class="dos-tab tab" type="button" role="tab" aria-selected="false" data-tab="refs">参考图</button>
+      </div>
+
+      <div class="conflict-box dos-alert" id="conflict-box" hidden></div>
+
+      <div class="dos-body" id="dos-body">
+        <div class="editor prompt-editor" id="editor-full">
+          <textarea id="prompt-full" spellcheck="false" readonly aria-readonly="true"
+            title="由所选特征自动生成，不能直接编辑" aria-label="完整提示词，只读"></textarea>
+          <div class="manual-badge" id="manual-full" hidden>
+            已手动编辑
+            <button type="button" data-restore="full"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>恢复自动生成</button>
+          </div>
         </div>
+
+        <div class="selected-list" id="selected-list" hidden></div>
+
+        <div class="editor prompt-editor" id="editor-negative" hidden>
+          <textarea id="prompt-negative" spellcheck="false" readonly aria-readonly="true"
+            title="由所选特征自动生成，不能直接编辑" aria-label="负向提示词，只读"></textarea>
+          <div class="manual-badge" id="manual-negative" hidden>
+            已手动编辑
+            <button type="button" data-restore="negative"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>恢复自动生成</button>
+          </div>
+        </div>
+
+        <div class="structure" id="structure" hidden></div>
+        <div class="refs" id="refs" hidden></div>
+      </div>
+
+      <div class="panel-foot dos-foot">
+        <div class="counts">
+          <span id="char-count">0 字</span>
+          <span id="neg-count" hidden>0 项</span>
+        </div>
+        <button class="btn-ghost" id="copy-btn" type="button" title="复制当前内容">
+          <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>复制</span>
+        </button>
+        <button class="btn-ghost icon-only" id="export-md-btn" type="button" title="下载 Markdown" aria-label="下载 Markdown">
+          <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+        </button>
+        <button class="btn-primary" id="handoff-btn" type="button">
+          <span>带入自由创作</span>
+          <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg>
+        </button>
       </div>
     </aside>
   </div>
 
-  <button class="panel-toggle" id="panel-toggle" type="button">
-    <svg><use href="#i-wand"/></svg>
-    <span>查看提示词</span>
-    <b id="panel-toggle-count">0</b>
-  </button>
+  <div class="panel-scrim" id="panel-scrim" hidden></div>
 
-  <div class="overlay" id="search-overlay" hidden>
-    <div class="search-modal" role="dialog" aria-modal="true" aria-label="全局搜索">
-      <div class="search-top">
-        <svg><use href="#i-search"/></svg>
-        <input id="global-search-input" type="search" placeholder="搜索所有特征：脸型、眼型、刘海、发色、妆容……" autocomplete="off">
-        <button class="icon-btn" id="close-search" type="button" aria-label="关闭搜索"><svg><use href="#i-close"/></svg></button>
+  <div class="mobilebar" id="mobilebar">
+    <button class="mb-summary" id="panel-toggle" type="button">
+      <span class="mb-eyebrow">已选 <b id="mobile-selected-count">0</b> 项</span>
+      <span class="mb-label">查看提示词</span>
+    </button>
+    <button class="btn-primary mb-cta" id="mb-handoff" type="button">
+      <span>带入自由创作</span>
+      <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg>
+    </button>
+  </div>
+
+  <div class="sheet-scrim" id="sheet-scrim" hidden></div>
+
+  <aside class="sheet" id="sheet-role" aria-hidden="true" role="dialog" aria-label="角色设定">
+    <div class="sheet-head">
+      <div><h3>角色设定</h3><p>决定提示词开头的角色说明，可留空。</p></div>
+      <button class="icon-btn" type="button" data-close-sheet aria-label="关闭">
+        <svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="role-sheet-grid">
+        <label class="field">
+          <span class="field-label">性别呈现</span>
+          <select class="input" id="gender">
+            <option value="女性呈现">女性呈现</option>
+            <option value="男性呈现">男性呈现</option>
+            <option value="中性呈现">中性呈现</option>
+            <option value="">不指定</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">年龄段</span>
+          <select class="input" id="age">
+            <option value="青年">青年</option>
+            <option value="成年">成年</option>
+            <option value="中年">中年</option>
+            <option value="">不指定</option>
+          </select>
+        </label>
+        <label class="field full">
+          <span class="field-label">角色定位 <span class="hint">如：清冷女帝 / 少年剑客</span></span>
+          <input class="input" id="role" type="text" placeholder="一句话说明角色是谁" maxlength="30">
+          <span class="chip-suggest">
+            <button type="button" data-role-suggest="世家贵女">世家贵女</button>
+            <button type="button" data-role-suggest="清冷女帝">清冷女帝</button>
+            <button type="button" data-role-suggest="少年剑客">少年剑客</button>
+            <button type="button" data-role-suggest="深宫皇后">深宫皇后</button>
+            <button type="button" data-role-suggest="少年将军">少年将军</button>
+          </span>
+        </label>
+        <label class="field full">
+          <span class="field-label">补充描述 <span class="hint">必须保留的细节会写入提示词</span></span>
+          <textarea class="input textarea" id="custom-notes" rows="3" maxlength="200"
+            placeholder="指定的泪痣位置、特殊纹样、必须保留的细节……"></textarea>
+        </label>
       </div>
-      <div class="search-body" id="search-results"></div>
-      <div class="search-hint">输入中文名、英文名或别名；回车打开第一条。</div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn-primary" type="button" data-close-sheet>完成</button>
+    </div>
+  </aside>
+
+  <aside class="sheet sheet-wide" id="sheet-detail" aria-hidden="true" role="dialog" aria-label="特征详情"></aside>
+
+  <div class="overlay top" id="search-overlay" hidden>
+    <div class="palette search-modal" role="dialog" aria-modal="true" aria-label="搜索特征">
+      <div class="palette-input search-top">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="global-search-input" type="search"
+          placeholder="搜索所有特征：脸型、眼型、刘海、发色、妆容……" autocomplete="off" spellcheck="false">
+        <button class="icon-btn" id="close-search" type="button" aria-label="关闭搜索">
+          <svg class="ic" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <div class="palette-results search-body" id="search-results"></div>
+      <div class="palette-foot search-hint">
+        <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+        <span><kbd>Enter</kbd>应用并定位</span>
+        <span><kbd>Esc</kbd>关闭</span>
+      </div>
     </div>
   </div>
 
   <div class="overlay" id="modal-overlay" hidden>
     <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="menu more-menu" id="more-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-act="new-scheme" id="new-scheme">新建空白方案</button>
+    <button type="button" role="menuitem" data-act="duplicate">复制当前方案</button>
+    <button type="button" role="menuitem" data-act="rename">重命名方案</button>
+    <button type="button" role="menuitem" data-act="import">导入 JSON</button>
+    <div class="menu-sep"></div>
+    <button type="button" role="menuitem" data-act="export-md">导出 Markdown</button>
+    <button type="button" role="menuitem" data-act="export-json">导出 JSON</button>
+    <button type="button" role="menuitem" data-act="copy-negative">复制负向提示词</button>
+    <div class="menu-sep"></div>
+    <button type="button" role="menuitem" data-act="reset">恢复空白</button>
+    <button type="button" role="menuitem" class="danger" data-act="delete">删除当前方案</button>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

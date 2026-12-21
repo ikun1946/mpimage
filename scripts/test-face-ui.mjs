@@ -10,6 +10,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const PASSWORD = 'face-ui-password'
 const pending = new Map()
+const pageErrors = []
 let nextId = 0
 let ws
 let chrome
@@ -161,6 +162,101 @@ try {
   await mkdir(join(ROOT, 'release', 'face-tests'), { recursive: true })
   const faceShapeShot = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(ROOT, 'release', 'face-tests', 'face-shape-vectors-app.png'), Buffer.from(faceShapeShot.data, 'base64'))
+
+  const redesignShell = await evalJs(`(() => {
+    const stage = document.querySelector('#stage').getBoundingClientRect()
+    const cards = [...document.querySelectorAll('#cards .card')]
+    const firstRow = cards.slice(0, 4).map(card => Math.round(card.getBoundingClientRect().left))
+    const fullyVisible = cards.filter(card => {
+      const rect = card.getBoundingClientRect()
+      return rect.top >= stage.top && rect.bottom <= stage.bottom
+    }).length
+    return {
+      hasCanvasPreview: Boolean(document.querySelector('.canvas-preview, .studio-canvas')) || document.body.innerText.includes('画布预览'),
+      protoBadge: Boolean(document.querySelector('.proto-badge')),
+      modules: document.querySelectorAll('#nav [data-group-head]').length,
+      dims: document.querySelectorAll('#nav [data-cat]').length,
+      tabs: [...document.querySelectorAll('#dos-tabs .tab')].map(tab => tab.dataset.tab),
+      columns: new Set(firstRow).size,
+      fullyVisible,
+      topbarIds: ['undo-btn', 'redo-btn', 'visual-style', 'open-presets', 'randomize-btn', 'random-settings-btn', 'more-btn', 'theme-btn']
+        .every(id => Boolean(document.getElementById(id))),
+      inlineDetail: Boolean(document.querySelector('#cards .card-detail')),
+    }
+  })()`)
+  assert.equal(redesignShell.hasCanvasPreview, false)
+  assert.equal(redesignShell.protoBadge, false)
+  assert.equal(redesignShell.modules, 4)
+  assert.equal(redesignShell.dims, 12)
+  assert.deepEqual(redesignShell.tabs, ['full', 'selected', 'negative', 'structure', 'refs'])
+  assert.equal(redesignShell.columns, 4)
+  assert.ok(redesignShell.fullyVisible >= 8)
+  assert.equal(redesignShell.topbarIds, true)
+  assert.equal(redesignShell.inlineDetail, false)
+
+  await evalJs(`document.querySelector('#more-btn').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#more-menu').hidden`))
+  const moreMenu = await evalJs(`(() => {
+    const menu = document.querySelector('#more-menu')
+    const rect = menu.getBoundingClientRect()
+    return {
+      items: menu.querySelectorAll('[data-act]').length,
+      inside: rect.left >= 0 && rect.right <= innerWidth + 1 && rect.top >= 0 && rect.bottom <= innerHeight + 1,
+    }
+  })()`)
+  assert.ok(moreMenu.items >= 8)
+  assert.equal(moreMenu.inside, true)
+  await evalJs(`document.body.click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#more-menu').hidden`))
+
+  await evalJs(`document.querySelector('.card[data-id="face_oval"] [data-more]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#sheet-detail').classList.contains('is-open')`))
+  const detailDrawer = await evalJs(`({
+    title: document.querySelector('#sheet-detail .detail-title h3')?.textContent.trim(),
+    hasMedia: Boolean(document.querySelector('#sheet-detail .detail-media')),
+    hasDefinition: Boolean(document.querySelector('#sheet-detail .detail-block')),
+    hasPrompt: Boolean(document.querySelector('#sheet-detail .detail-prompt')?.textContent.trim()),
+    hasReference: Boolean(document.querySelector('#sheet-detail .ref-upload-head')),
+    inlineCards: document.querySelectorAll('#cards .card-detail').length,
+  })`)
+  assert.equal(detailDrawer.title, '标准鹅蛋脸')
+  assert.equal(detailDrawer.hasMedia, true)
+  assert.equal(detailDrawer.hasDefinition, true)
+  assert.equal(detailDrawer.hasPrompt, true)
+  assert.equal(detailDrawer.hasReference, true)
+  assert.equal(detailDrawer.inlineCards, 0)
+  await evalJs(`document.querySelector('#sheet-detail [data-close-sheet]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#sheet-detail').classList.contains('is-open')`))
+
+  await evalJs(`document.querySelector('[data-open-role]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#sheet-role').classList.contains('is-open')`))
+  await evalJs(`(() => {
+    const select = document.querySelector('#gender')
+    select.value = '男性呈现'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.gender === '男性呈现'`))
+  await evalJs(`document.querySelector('#sheet-role [data-close-sheet]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#sheet-role').classList.contains('is-open')`))
+  await evalJs(`document.querySelector('#undo-btn').click(); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.gender === '女性呈现'`))
+
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#search-overlay').hidden`))
+  await evalJs(`(() => {
+    const input = document.querySelector('#global-search-input')
+    input.value = '瑞凤眼'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('#search-results [data-jump="eye_rui_feng"]'))`))
+  await evalJs(`document.querySelector('#search-results [data-jump="eye_rui_feng"]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#search-overlay').hidden && window.__faceStudio.store.state.ui.category === 'eye_shape'`))
+  assert.equal(await evalJs(`window.__faceStudio.store.scheme.selections.eye_shape.includes('eye_rui_feng')`), true)
+  await evalJs(`document.querySelector('#undo-btn').click(); true`)
+  await waitForPage(() => evalJs(`!(window.__faceStudio.store.scheme.selections.eye_shape || []).includes('eye_rui_feng')`))
+
   const hairExtension = await evalJs(`(() => {
     const studio = window.__faceStudio
     const categoryMap = new Map(studio.data.categories.map(category => [category.key, category]))
@@ -532,7 +628,7 @@ try {
     return true
   })()`)
 
-  // 同类卡片关闭状态下必须保持统一宽高比；详情展开后才允许变高。
+  // 新版取材卡片统一为 4:5 图面，无参考图时仍保持同一网格节奏。
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 1220,
     height: 896,
@@ -547,14 +643,22 @@ try {
     return true
   })()`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card.no-ref').length >= 3`))
-  const noRefRatios = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-open)')].map(card => {
+  const noRefRatios = await evalJs(`(() => [...document.querySelectorAll('#cards .card')].map(card => {
     const rect = card.getBoundingClientRect()
-    return { ratio: rect.width / rect.height, width: rect.width, height: rect.height }
+    const media = card.querySelector('.card-media').getBoundingClientRect()
+    return {
+      ratio: rect.width / rect.height,
+      mediaRatio: media.width / media.height,
+      width: rect.width,
+      height: rect.height,
+      placeholder: card.querySelector('.glyph-card')?.textContent.includes('参考图待补'),
+    }
   }))()`)
   assert.ok(noRefRatios.length >= 3)
   assert.ok(Math.max(...noRefRatios.map(item => item.ratio)) - Math.min(...noRefRatios.map(item => item.ratio)) < 0.01)
-  assert.ok(noRefRatios.every(item => Math.abs(item.ratio - 0.94) < 0.02))
-  const noRefOverflow = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-open)')].map(card => {
+  assert.ok(noRefRatios.every(item => Math.abs(item.mediaRatio - 0.8) < 0.02))
+  assert.ok(noRefRatios.every(item => item.placeholder))
+  const noRefOverflow = await evalJs(`(() => [...document.querySelectorAll('#cards .card')].map(card => {
     const body = card.querySelector('.card-body')
     return { id: card.dataset.id, overflow: body.scrollHeight - body.clientHeight }
   }).filter(item => item.overflow > 1))()`)
@@ -564,13 +668,14 @@ try {
   await waitForPage(() => evalJs(`Boolean(document.querySelector('#nav [data-cat="eye_shape"]'))`))
   await evalJs(`document.querySelector('#nav [data-cat="eye_shape"]')?.click(); true`)
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card:not(.no-ref)').length >= 16`))
-  const imageRatios = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-open):not(.no-ref)')].map(card => {
+  const imageRatios = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.no-ref)')].map(card => {
     const rect = card.getBoundingClientRect()
-    return rect.width / rect.height
+    const media = card.querySelector('.card-media').getBoundingClientRect()
+    return { card: rect.width / rect.height, media: media.width / media.height }
   }))()`)
-  assert.ok(Math.max(...imageRatios) - Math.min(...imageRatios) < 0.01)
-  assert.ok(imageRatios.every(ratio => Math.abs(ratio - 0.52) < 0.02))
-  const imageOverflow = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-open):not(.no-ref)')].map(card => {
+  assert.ok(Math.max(...imageRatios.map(item => item.card)) - Math.min(...imageRatios.map(item => item.card)) < 0.01)
+  assert.ok(imageRatios.every(item => Math.abs(item.media - 0.8) < 0.02))
+  const imageOverflow = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.no-ref)')].map(card => {
     const body = card.querySelector('.card-body')
     return { id: card.dataset.id, overflow: body.scrollHeight - body.clientHeight }
   }).filter(item => item.overflow > 1))()`)
@@ -583,7 +688,7 @@ try {
       await new Promise(resolve => requestAnimationFrame(resolve))
       document.querySelector('#nav [data-cat="' + category.key + '"]')?.click()
       await new Promise(resolve => requestAnimationFrame(resolve))
-      for (const card of document.querySelectorAll('#cards .card.no-ref:not(.is-open)')) {
+      for (const card of document.querySelectorAll('#cards .card.no-ref')) {
         const body = card.querySelector('.card-body')
         const overflow = body.scrollHeight - body.clientHeight
         if (overflow > 1) failures.push({ category: category.key, id: card.dataset.id, overflow })
@@ -592,6 +697,27 @@ try {
     return failures
   })()`)
   assert.deepEqual(allNoRefOverflow, [])
+
+  await evalJs(`(() => {
+    document.querySelector('[data-group-head="makeup"]')?.click()
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('#nav [data-cat="lip_makeup"]'))`))
+  await evalJs(`document.querySelector('#nav [data-cat="lip_makeup"]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card.no-ref').length >= 3`))
+  const colorCards = await evalJs(`(() => {
+    const cards = [...document.querySelectorAll('#cards .card.no-ref')]
+    return {
+      total: cards.length,
+      swatches: cards.filter(card => card.querySelector('.swatch')).length,
+      tags: [...new Set(cards.map(card => card.querySelector('.swatch-tag')?.textContent.trim()).filter(Boolean))],
+      mediaRatio: cards[0].querySelector('.card-media').getBoundingClientRect().width /
+        cards[0].querySelector('.card-media').getBoundingClientRect().height,
+    }
+  })()`)
+  assert.ok(colorCards.swatches >= 3)
+  assert.deepEqual(colorCards.tags, ['色板示意'])
+  assert.ok(Math.abs(colorCards.mediaRatio - 0.8) < 0.02)
 
   const shotDir = join(ROOT, 'release', 'face-tests')
   await mkdir(shotDir, { recursive: true })
@@ -622,25 +748,26 @@ try {
   await waitForPage(() => evalJs(`document.querySelectorAll('#cards .card').length >= 16`))
   const scrollLayout = await evalJs(`(() => {
     const workspace = document.querySelector('.workspace').getBoundingClientRect()
-    const wrap = document.querySelector('.cards-wrap')
-    const foot = document.querySelector('.stage-foot').getBoundingClientRect()
-    wrap.scrollTop = wrap.scrollHeight
+    const stage = document.querySelector('#stage')
+    stage.style.scrollBehavior = 'auto'
+    stage.scrollTop = stage.scrollHeight
     return new Promise(resolve => requestAnimationFrame(() => {
       const last = [...document.querySelectorAll('#cards .card')].at(-1).getBoundingClientRect()
+      const foot = document.querySelector('#picker-foot').getBoundingClientRect()
       resolve({
         workspaceBottom: workspace.bottom,
         innerHeight,
         headerHeight: document.querySelector('.topbar').getBoundingClientRect().height,
         footerBottom: foot.bottom,
         lastCardBottom: last.bottom,
-        wrapBottom: wrap.getBoundingClientRect().bottom,
-        atBottom: wrap.scrollTop >= wrap.scrollHeight - wrap.clientHeight - 2,
+        stageBottom: stage.getBoundingClientRect().bottom,
+        atBottom: stage.scrollTop >= stage.scrollHeight - stage.clientHeight - 2,
       })
     }))
   })()`)
   assert.ok(scrollLayout.workspaceBottom <= scrollLayout.innerHeight + 1)
-  assert.ok(scrollLayout.footerBottom <= scrollLayout.innerHeight + 1)
-  assert.ok(scrollLayout.lastCardBottom <= scrollLayout.wrapBottom + 1)
+  assert.ok(scrollLayout.footerBottom <= scrollLayout.innerHeight + 1, JSON.stringify(scrollLayout))
+  assert.ok(scrollLayout.lastCardBottom <= scrollLayout.stageBottom + 1)
   assert.equal(scrollLayout.atBottom, true)
   assert.ok(scrollLayout.headerHeight < 80)
 
@@ -653,13 +780,14 @@ try {
       await new Promise(resolve => requestAnimationFrame(resolve))
       document.querySelector('#nav [data-cat="' + category.key + '"]')?.click()
       await new Promise(resolve => requestAnimationFrame(resolve))
-      const wrap = document.querySelector('.cards-wrap')
-      const foot = document.querySelector('.stage-foot').getBoundingClientRect()
-      wrap.scrollTop = wrap.scrollHeight
+      const stage = document.querySelector('#stage')
+      stage.style.scrollBehavior = 'auto'
+      stage.scrollTop = stage.scrollHeight
       await new Promise(resolve => requestAnimationFrame(resolve))
+      const foot = document.querySelector('#picker-foot').getBoundingClientRect()
       const card = [...document.querySelectorAll('#cards .card')].at(-1)
       const last = card?.getBoundingClientRect()
-      if (foot.bottom > innerHeight + 1 || (last && last.bottom > wrap.getBoundingClientRect().bottom + 1)) {
+      if (foot.bottom > stage.getBoundingClientRect().bottom + 1 || (last && last.bottom > stage.getBoundingClientRect().bottom + 1)) {
         failures.push({ key: category.key, footBottom: foot.bottom, lastBottom: last?.bottom || 0 })
       }
     }
@@ -686,10 +814,34 @@ try {
     selected: Object.values(window.__faceStudio.store.scheme.selections).reduce((sum, ids) => sum + ids.length, 0),
   })`)
   assert.ok(beforeReset.selected > 0)
+
+  await evalJs(`(() => {
+    document.querySelector('[data-group-head="face"]')?.click()
+    document.querySelector('#nav [data-cat="face_shape"]')?.click()
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('#cards .card[data-id="face_oval"]'))`))
+  const historyBefore = await evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0]`)
+  const historyCandidate = await evalJs(`(() => [...document.querySelectorAll('#cards .card:not(.is-selected)')]
+    .map(card => card.dataset.id).find(id => id.startsWith('face_')) || '')()`)
+  assert.ok(historyCandidate && historyCandidate !== historyBefore)
+  await evalJs(`document.querySelector('.card[data-id="${historyCandidate}"]').click(); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyCandidate)}`))
+  await evalJs(`document.querySelector('#undo-btn').click(); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyBefore)}`))
+  await evalJs(`document.querySelector('#redo-btn').click(); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyCandidate)}`))
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyBefore)}`))
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Z', ctrlKey: true, shiftKey: true, bubbles: true })); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyCandidate)}`))
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.scheme.selections.face_shape[0] === ${JSON.stringify(historyBefore)}`))
+
   await evalJs(`document.querySelector('#reset-all').click(); true`)
   await waitForPage(() => evalJs(`!document.querySelector('#modal-overlay').hidden && Boolean(document.querySelector('#modal [data-confirm]'))`))
   await evalJs(`document.querySelector('#modal [data-confirm]').click(); true`)
-  await waitForPage(() => evalJs(`document.querySelector('#panel-toggle-count')?.textContent === '0'`))
+  await waitForPage(() => evalJs(`document.querySelector('#prompt-toggle-count')?.textContent === '0'`))
   const afterReset = await evalJs(`({
     name: window.__faceStudio.store.scheme.name,
     selections: window.__faceStudio.store.scheme.selections,
@@ -721,7 +873,7 @@ try {
     return true
   })()`)
   await evalJs(`document.querySelector('#randomize-btn').click(); true`)
-  await waitForPage(() => evalJs(`Number(document.querySelector('#panel-toggle-count')?.textContent || 0) > 30`))
+  await waitForPage(() => evalJs(`Number(document.querySelector('#prompt-toggle-count')?.textContent || 0) > 30`))
   const randomized = await evalJs(`(() => {
     const studio = window.__faceStudio
     const scheme = studio.store.scheme
@@ -772,10 +924,27 @@ try {
   assert.equal(randomized.style, 'ink')
   assert.equal(randomized.name, beforeReset.name)
 
+  await evalJs(`document.querySelector('#dos-tabs .tab[data-tab="selected"]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#selected-list').hidden && document.querySelectorAll('#selected-list .sel-main').length > 0`))
+  const selectedTab = await evalJs(`(() => {
+    const main = document.querySelector('#selected-list .sel-main')
+    return {
+      groups: document.querySelectorAll('#selected-list .selected-group').length,
+      rows: document.querySelectorAll('#selected-list .sel-main').length,
+      cat: main?.dataset.cat,
+      id: main?.dataset.id,
+    }
+  })()`)
+  assert.ok(selectedTab.groups >= 1)
+  assert.ok(selectedTab.rows > 0)
+  await evalJs(`document.querySelector('#selected-list .sel-main').click(); true`)
+  await waitForPage(() => evalJs(`window.__faceStudio.store.state.ui.category === ${JSON.stringify(selectedTab.cat)}`))
+  await evalJs(`document.querySelector('#dos-tabs .tab[data-tab="full"]').click(); true`)
+
   await evalJs(`document.querySelector('#randomize-btn').click(); true`)
   await waitForPage(() => evalJs(`!document.querySelector('#modal-overlay').hidden && Boolean(document.querySelector('#modal [data-confirm]'))`))
   await evalJs(`document.querySelector('#modal [data-confirm]').click(); true`)
-  await waitForPage(() => evalJs(`document.querySelector('#modal-overlay').hidden && Number(document.querySelector('#panel-toggle-count')?.textContent || 0) > 30`))
+  await waitForPage(() => evalJs(`document.querySelector('#modal-overlay').hidden && Number(document.querySelector('#prompt-toggle-count')?.textContent || 0) > 30`))
 
   const genderScopes = await evalJs(`(() => {
     const studio = window.__faceStudio
@@ -1010,6 +1179,11 @@ try {
     return true
   })()`)
 
+  await evalJs(`document.querySelector('#random-settings-btn').click(); true`)
+  await evalJs(`document.querySelector('#output-settings-btn').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#output-settings').hidden`))
+  assert.match(await evalJs(`document.querySelector('#dos-output-summary').textContent`), /中文 · 完整 · 半身参考/)
+
   for (const [group, value, label] of [['lang', 'en', 'English'], ['length', 'compact', '精简'], ['shot', 'turnaround', '三视图']]) {
     await evalJs(`document.querySelector('#modes .seg[data-group="${group}"] button[data-val="${value}"]').click(); true`)
     await evalJs(`new Promise(resolve => setTimeout(resolve, 320))`)
@@ -1025,6 +1199,8 @@ try {
   await evalJs(`new Promise(resolve => setTimeout(resolve, 320))`)
   const restoredShot = await readSlideThumb('#modes .seg[data-group="shot"]', 'button.is-active')
   assert.equal(restoredShot.active, '半身参考')
+  await evalJs(`document.querySelector('#output-settings-btn').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#output-settings').hidden`))
 
   // 自定义卡片：保存后自动提交审核，本人立即可用；参考图走待审核，不走公共目录。
   await evalJs(`document.querySelector('#random-settings-btn').click(); true`)
@@ -1047,11 +1223,12 @@ try {
   const customReview = await evalJs(`(() => {
     const item = window.__faceStudio.store.state.customItems.at(-1)
     const card = document.querySelector('.card[data-id="' + item.id + '"]')
+    const detail = document.querySelector('#sheet-detail')
     return {
       id: item.id,
       badge: card?.querySelector('.review-badge')?.textContent.trim(),
-      status: card?.querySelector('.ref-upload-head span')?.textContent.trim(),
-      note: card?.querySelector('.review-note')?.textContent.trim(),
+      status: detail?.querySelector('.ref-upload-head span')?.textContent.trim(),
+      note: detail?.querySelector('.review-note')?.textContent.trim(),
     }
   })()`)
   assert.equal(customReview.badge, '审核中')
@@ -1086,7 +1263,7 @@ try {
   assert.equal(customSubmission.imageHeight, 80)
   assert.ok(customSubmission.imagePath.startsWith('参考图-待审核/'))
   assert.equal(await evalJs(`Boolean(window.__faceStudio.store.state.referenceOverrides[${JSON.stringify(customReview.id)}])`), true)
-  assert.equal(await evalJs(`document.querySelector('.card[data-id="${customReview.id}"] [data-reset-ref]')?.textContent.trim()`), '移除参考图')
+  assert.equal(await evalJs(`document.querySelector('#sheet-detail [data-reset-ref="${customReview.id}"]')?.textContent.trim()`), '移除参考图')
   await waitForPage(() => evalJs(`(() => {
     const image = document.querySelector('.card[data-id="${customReview.id}"] .thumb img')
     return Boolean(image && image.complete && image.naturalWidth > 0)
@@ -1109,8 +1286,8 @@ try {
   assert.equal(previewImage.opacity, '1')
   assert.ok(previewImage.pixel[0] > 150 && previewImage.pixel[3] > 0)
   await evalJs(`new Promise(resolve => {
-    const wrap = document.querySelector('.cards-wrap')
-    wrap.scrollTop = wrap.scrollHeight
+    const body = document.querySelector('#sheet-detail .sheet-body')
+    body.scrollTop = body.scrollHeight
     requestAnimationFrame(() => resolve(true))
   })`)
   const customReviewShot = await cdp('Page.captureScreenshot', { format: 'png' })
@@ -1131,7 +1308,7 @@ try {
   assert.equal(rejected.submission.status, 'rejected')
   await evalJs(`window.dispatchEvent(new Event('focus')); true`)
   await waitForPage(() => evalJs(`document.querySelector('.review-badge.rejected')?.textContent.trim() === '未通过'`), 12_000)
-  const rejectedNote = await evalJs(`document.querySelector('.card[data-id="${customReview.id}"] .review-note')?.textContent.trim()`)
+  const rejectedNote = await evalJs(`document.querySelector('#sheet-detail .review-note')?.textContent.trim()`)
   assert.match(rejectedNote, /参考图构图需要再清楚一点/)
 
   await evalJs(`document.querySelector('[data-resubmit-review="${customReview.id}"]').click(); true`)
@@ -1139,6 +1316,62 @@ try {
   const resubmitted = await evalJs(`fetch('/api/face/submissions/mine').then(r => r.json()).then(data => data.submissions.find(item => item.targetId === ${JSON.stringify(customReview.id)}))`)
   assert.equal(resubmitted.status, 'pending')
   await evalJs(`fetch('/api/face/submissions/${customSubmission.id}', { method: 'DELETE' }).then(r => r.json())`)
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1024,
+    height: 768,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await cdp('Page.navigate', { url: `${base}/face.html` })
+  await waitForPage(() => evalJs(`Boolean(window.__faceStudio)`), 20_000)
+  await waitForPage(() => evalJs(`(() => {
+    const images = [...document.querySelectorAll('#cards .card img')].slice(0, 4)
+    return images.length >= 4 && images.every(image => image.complete && image.naturalWidth > 0)
+  })()`), 15_000)
+  const tabletLayout = await evalJs(`(() => {
+    const panel = document.querySelector('#panel')
+    const toggle = document.querySelector('#prompt-toggle')
+    const topbar = document.querySelector('.topbar')
+    const toggleStyle = getComputedStyle(toggle)
+    return {
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      promptToggleVisible: toggleStyle.display !== 'none' && toggle.getBoundingClientRect().width > 0,
+      panelClosed: !panel.classList.contains('is-open') && getComputedStyle(panel).visibility === 'hidden',
+      topbarFits: topbar.scrollWidth <= topbar.clientWidth + 1,
+      protoBadge: Boolean(document.querySelector('.proto-badge')),
+    }
+  })()`)
+  assert.ok(tabletLayout.overflow <= 2)
+  assert.equal(tabletLayout.promptToggleVisible, true)
+  assert.equal(tabletLayout.panelClosed, true)
+  assert.equal(tabletLayout.topbarFits, true)
+  assert.equal(tabletLayout.protoBadge, false)
+  const tabletShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(shotDir, 'face-redesign-1024.png'), Buffer.from(tabletShot.data, 'base64'))
+  await evalJs(`document.querySelector('#prompt-toggle').click(); true`)
+  await waitForPage(() => evalJs(`(() => {
+    const panel = document.querySelector('#panel')
+    const rect = panel.getBoundingClientRect()
+    return panel.classList.contains('is-open') && rect.right <= innerWidth + 1 && rect.left >= 0
+  })()`))
+  await evalJs(`document.querySelector('#panel-close').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#panel').classList.contains('is-open')`))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  await evalJs(`document.querySelector('#theme-btn').click(); true`)
+  await waitForPage(() => evalJs(`document.documentElement.dataset.theme === 'dark'`))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  const darkTheme = await evalJs(`({
+    paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(),
+    body: getComputedStyle(document.body).backgroundColor,
+    pressed: document.querySelector('#theme-btn').getAttribute('aria-pressed'),
+  })`)
+  assert.equal(darkTheme.paper, '#131312')
+  assert.equal(darkTheme.pressed, 'true')
+  const darkShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(shotDir, 'face-redesign-dark.png'), Buffer.from(darkShot.data, 'base64'))
+  await evalJs(`document.querySelector('#theme-btn').click(); true`)
+  await waitForPage(() => evalJs(`document.documentElement.dataset.theme === 'light'`))
 
   await cdp('Emulation.setDeviceMetricsOverride', {
     width: 390,
@@ -1182,9 +1415,42 @@ try {
   assert.equal(mobile.randomScope, 'any')
   assert.equal(mobile.randomOverlap, false)
 
-  const shot = await cdp('Page.captureScreenshot', { format: 'png' })
-  await writeFile(join(shotDir, 'face-page-mobile.png'), Buffer.from(shot.data, 'base64'))
+  const mobileMainShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(shotDir, 'face-page-mobile.png'), Buffer.from(mobileMainShot.data, 'base64'))
 
+  await evalJs(`document.querySelector('#panel-toggle').click(); true`)
+  await waitForPage(() => evalJs(`(() => {
+    const panel = document.querySelector('#panel')
+    const rect = panel.getBoundingClientRect()
+    return panel.classList.contains('is-open') && rect.left >= -1 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
+  })()`))
+  await evalJs(`document.querySelector('#role-settings-btn').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#sheet-role').classList.contains('is-open') &&
+    !document.querySelector('#panel').classList.contains('is-open')`))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  const mobileRoleSheet = await evalJs(`(() => {
+    const rect = document.querySelector('#sheet-role').getBoundingClientRect()
+    return { top: rect.top, bottom: rect.bottom, innerHeight, gender: Boolean(document.querySelector('#gender')) }
+  })()`)
+  assert.ok(mobileRoleSheet.top >= 0 && mobileRoleSheet.bottom <= mobileRoleSheet.innerHeight + 1)
+  assert.equal(mobileRoleSheet.gender, true)
+  await evalJs(`document.querySelector('#sheet-role [data-close-sheet]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#sheet-role').classList.contains('is-open')`))
+  await evalJs(`document.querySelector('.card[data-id="face_oval"] [data-more]').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#sheet-detail').classList.contains('is-open')`))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  const mobileDetailSheet = await evalJs(`(() => {
+    const rect = document.querySelector('#sheet-detail').getBoundingClientRect()
+    return { top: rect.top, bottom: rect.bottom, innerHeight, title: document.querySelector('#sheet-detail .detail-title h3')?.textContent.trim() }
+  })()`)
+  assert.ok(mobileDetailSheet.top >= 0 && mobileDetailSheet.bottom <= mobileDetailSheet.innerHeight + 1)
+  assert.equal(mobileDetailSheet.title, '标准鹅蛋脸')
+  const mobileDetailShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(shotDir, 'face-mobile-detail.png'), Buffer.from(mobileDetailShot.data, 'base64'))
+  await evalJs(`document.querySelector('#sheet-detail [data-close-sheet]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#sheet-detail').classList.contains('is-open')`))
+
+  assert.deepEqual(pageErrors, [])
   console.log('✓ 捏脸页：服务端目录 595 条特征 / 56 维度 / 14 预设 / 358 张内置图')
   console.log('✓ 预设与提示词：载入清冷古典美人后实时生成完整提示词')
   console.log('✓ 提示词只读：完整提示词和负向词都无法用键盘增删改')
@@ -1192,7 +1458,9 @@ try {
   console.log('✓ 脸型矢量图：16 张轮廓图随目录提供并在卡片中正常显示')
   console.log('✓ 账号隔离：本地状态键包含当前 userId')
   console.log('✓ 服务端修改：改名后客户端重新加载可见，恢复默认后还原')
-  console.log('✓ 卡片比例：同类卡片宽高比一致，详情展开时才变高')
+  console.log('✓ 画室布局：移除画布预览、4 列取材网格、右侧详情抽屉与色板/排版占位正常')
+  console.log('✓ 撤销重做：按钮与 Ctrl/⌘+Z、Shift+Ctrl/⌘+Z 均能恢复选择')
+  console.log('✓ 卡片比例：取材卡片统一 4:5 图面，宽高比一致且正文不溢出')
   console.log('✓ 发型扩展：108 张新卡、10 个分类、男发/女短发参考图和完整/精简提示词正常')
   console.log('✓ 大屏滚动：1.25 倍缩放下工作区不超出视口，最后一行和页脚都能滚到')
   console.log('✓ 全维度滚动：56 个维度逐页检查，最后一行都没有被底部截断')
@@ -1201,7 +1469,8 @@ try {
   console.log('✓ 随机主发型：每次只选一个主结构，不会混合男发与女短发')
   console.log('✓ 自定义审核：保存自动提交、参考图待审、驳回原因和重新提交正常')
   console.log('✓ 带入自由创作：提示词和负向约束成功写入自由创作')
-  console.log('✓ 移动端：390px 无横向溢出，提示词抽屉入口存在')
+  console.log('✓ 响应式：1024px 提示词抽屉与暗色主题正常')
+  console.log('✓ 移动端：390px 无横向溢出，提示词、角色设定和详情均为底部抽屉')
 } finally {
   try {
     await fetch(`${base}/api/shutdown`, {
@@ -1243,6 +1512,14 @@ async function connectCdp(url) {
   })
   socket.onmessage = event => {
     const message = JSON.parse(String(event.data))
+    if (message.method === 'Runtime.exceptionThrown') {
+      pageErrors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || '页面异常')
+      return
+    }
+    if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
+      pageErrors.push((message.params.args || []).map(arg => arg.value ?? arg.description ?? '').join(' '))
+      return
+    }
     if (!message.id) return
     const entry = pending.get(message.id)
     if (!entry) return
