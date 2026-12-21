@@ -18,6 +18,19 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = join(ROOT, 'release', 'resolution-tests')
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const PASSWORD = 'resolution-test-123'
+const WEB_PACKAGE = JSON.parse(await readFile(join(ROOT, 'web', 'package.json'), 'utf8'))
+const MOCK_UPDATE_VERSION = '9.9.9'
+const MOCK_UPDATE_INFO = {
+  currentVersion: WEB_PACKAGE.version,
+  latestVersion: MOCK_UPDATE_VERSION,
+  hasUpdate: true,
+  releaseNotes: `## ${MOCK_UPDATE_VERSION}\n\n### 自由创作进度条修复\n\n- 修复刷新后进度条回跳\n- 统一轮询与本地进度值\n\n### 验证\n\n- 刷新接回回归通过`,
+  pageUrl: `https://example.com/releases/v${MOCK_UPDATE_VERSION}`,
+  downloadUrl: 'https://example.com/download/setup.exe',
+  publishedAt: '2026-12-21T06:44:16Z',
+  disabled: false,
+  error: null,
+}
 let nextId = 0
 const pending = new Map()
 
@@ -157,6 +170,72 @@ try {
     302,
   )
   assert.equal(await evalJs(`Boolean(document.querySelector('#tab-face'))`), true)
+
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await evalJs(`(() => {
+    window.__aboutOriginalFetch = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = String(input?.url || input || '')
+      if (!url.includes('/api/update/status')) return window.__aboutOriginalFetch(input, init)
+      return new Response(JSON.stringify(${JSON.stringify(MOCK_UPDATE_INFO)}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return true
+  })()`)
+  await evalJs(`document.querySelector('#user-avatar').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#user-avatar').classList.contains('is-open')`))
+  await evalJs(`document.querySelector('#about-button').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#about-modal').classList.contains('visible') &&
+    document.querySelectorAll('#about-notes h4').length >= 2`))
+  const aboutUi = await evalJs(`(() => {
+    const modal = document.querySelector('#about-modal')
+    const sheet = modal.querySelector('.modal-sheet')
+    const notes = document.querySelector('#about-notes')
+    return {
+      title: document.querySelector('#about-title').textContent,
+      subtitle: document.querySelector('#about-subtitle').textContent,
+      status: document.querySelector('#about-status').textContent,
+      state: document.querySelector('#about-status').dataset.state,
+      current: document.querySelector('#about-current').textContent,
+      latest: document.querySelector('#about-latest').textContent,
+      published: document.querySelector('#about-published').textContent,
+      headings: [...notes.querySelectorAll('h4')].map(node => node.textContent),
+      bullets: [...notes.querySelectorAll('li')].map(node => node.textContent),
+      rawMarkdown: notes.textContent.includes('##') || notes.textContent.includes('###'),
+      downloadNode: Boolean(modal.querySelector('#about-download')),
+      downloadText: modal.innerText.includes('下载安装包'),
+      links: modal.querySelectorAll('a').length,
+      width: sheet.getBoundingClientRect().width,
+      recheck: Boolean(modal.querySelector('#about-recheck')),
+    }
+  })()`)
+  assert.equal(aboutUi.title, `画境 v${MOCK_UPDATE_VERSION} 更新公告`)
+  assert.match(aboutUi.subtitle, /更新说明/)
+  assert.equal(aboutUi.status, `有新版本 v${MOCK_UPDATE_VERSION}`)
+  assert.equal(aboutUi.state, 'available')
+  assert.equal(aboutUi.current, `v${WEB_PACKAGE.version}`)
+  assert.equal(aboutUi.latest, `v${MOCK_UPDATE_VERSION}`)
+  assert.equal(aboutUi.published, '发布于 2026-12-21')
+  assert.deepEqual(aboutUi.headings, ['自由创作进度条修复', '验证'])
+  assert.equal(aboutUi.bullets.length, 3)
+  assert.equal(aboutUi.rawMarkdown, false)
+  assert.equal(aboutUi.downloadNode, false)
+  assert.equal(aboutUi.downloadText, false)
+  assert.equal(aboutUi.links, 0)
+  assert.ok(aboutUi.width >= 560)
+  assert.equal(aboutUi.recheck, true)
+  const aboutShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(OUT_DIR, 'about-announcement.png'), Buffer.from(aboutShot.data, 'base64'))
+  await evalJs(`document.querySelector('#about-close').click(); window.fetch = window.__aboutOriginalFetch; true`)
+  await cdp('Emulation.clearDeviceMetricsOverride')
+
   await evalJs(`document.querySelector('#tab-free')?.click(); true`)
   await waitForPage(() => evalJs(`document.querySelector('#free-resolution') && !document.querySelector('#free-resolution').closest('[hidden]')`))
 
@@ -546,6 +625,7 @@ try {
   )
 
   console.log('✓ 页面默认 Codex：分辨率下拉只有“自动”')
+  console.log('✓ 关于画境：新版本以版本公告展示，更新说明结构化且没有下载入口')
   console.log('✓ 捏脸入口、独立页面与旧地址跳转均正常')
   console.log('✓ 切到 Gemini：1K/2K/4K 正常出现，并显示目标像素')
   console.log('✓ 16:9 1K → 1024×576、4K → 4096×2304、2K → 2048×1152')

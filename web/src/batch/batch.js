@@ -7536,12 +7536,18 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     const aboutModal = document.querySelector('#about-modal')
     const aboutClose = document.querySelector('#about-close')
     const aboutCurrent = document.querySelector('#about-current')
+    const aboutTitle = document.querySelector('#about-title')
+    const aboutSubtitle = document.querySelector('#about-subtitle')
+    const aboutLatestItem = document.querySelector('#about-latest-item')
+    const aboutLatest = document.querySelector('#about-latest')
+    const aboutVersionSep = document.querySelector('#about-version-sep')
     const aboutStatus = document.querySelector('#about-status')
     const aboutNotesWrap = document.querySelector('#about-notes-wrap')
     const aboutNotesTitle = document.querySelector('#about-notes-title')
+    const aboutPublished = document.querySelector('#about-published')
     const aboutNotes = document.querySelector('#about-notes')
+    const aboutEmpty = document.querySelector('#about-empty')
     const aboutMsg = document.querySelector('#about-msg')
-    const aboutDownload = document.querySelector('#about-download')
     const aboutRecheck = document.querySelector('#about-recheck')
     const aboutMenuLabel = document.querySelector('#about-menu-label')
     const aboutMenuVersion = document.querySelector('#about-menu-version')
@@ -7571,36 +7577,135 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       }
     }
 
+    function setAboutStatus(text, state) {
+      if (!aboutStatus) return
+      aboutStatus.textContent = text
+      aboutStatus.dataset.state = state
+    }
+
+    function aboutDateLabel(value) {
+      if (!value) return ''
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return ''
+      const pad = number => String(number).padStart(2, '0')
+      return `发布于 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    }
+
+    function cleanAboutInline(value) {
+      return String(value)
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/__([^_]+)__/g, '$1')
+        .replace(/\*([^*]+)\*/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .trim()
+    }
+
+    function renderAboutNotes(text, version) {
+      if (!aboutNotes) return
+      aboutNotes.replaceChildren()
+      const source = String(text || '').replace(/\r\n?/g, '\n').trim()
+      if (!source) {
+        const empty = document.createElement('p')
+        empty.textContent = '这个版本没有提供更新说明'
+        aboutNotes.append(empty)
+        return
+      }
+      const versionToken = String(version || '').trim().replace(/^v/i, '').toLowerCase()
+      let skippedVersionHeading = false
+      let currentList = null
+      let currentListType = ''
+      for (const rawLine of source.split('\n')) {
+        const line = rawLine.trim()
+        if (!line) {
+          currentList = null
+          currentListType = ''
+          continue
+        }
+        const heading = /^(#{1,6})\s+(.+)$/.exec(line)
+        if (heading) {
+          currentList = null
+          currentListType = ''
+          const headingText = cleanAboutInline(heading[2])
+          const headingToken = headingText.replace(/^v/i, '').toLowerCase()
+          if (!skippedVersionHeading && heading[1].length <= 2 && versionToken && headingToken === versionToken) {
+            skippedVersionHeading = true
+            continue
+          }
+          skippedVersionHeading = true
+          const level = heading[1].length
+          const element = document.createElement(level <= 2 ? 'h3' : level === 3 ? 'h4' : 'h5')
+          element.textContent = headingText
+          aboutNotes.append(element)
+          continue
+        }
+        const unordered = /^[-*+]\s+(.+)$/.exec(line)
+        const ordered = /^\d+[.、)]\s+(.+)$/.exec(line)
+        if (unordered || ordered) {
+          const listType = unordered ? 'ul' : 'ol'
+          if (!currentList || currentListType !== listType) {
+            currentList = document.createElement(listType)
+            currentListType = listType
+            aboutNotes.append(currentList)
+          }
+          const item = document.createElement('li')
+          item.textContent = cleanAboutInline((unordered || ordered)[1])
+          currentList.append(item)
+          continue
+        }
+        currentList = null
+        currentListType = ''
+        const paragraph = document.createElement('p')
+        paragraph.textContent = cleanAboutInline(line)
+        aboutNotes.append(paragraph)
+      }
+    }
+
     /** 把一次检查结果铺到弹窗与头像上：成功、无更新、有更新、失败四种落点 */
     function applyUpdateStatus(info) {
       if (!info) return
       const latest = info.latestVersion ? `v${info.latestVersion}` : ''
       const hasUpdate = Boolean(info.hasUpdate && info.latestVersion)
 
-      if (aboutStatus) {
-        if (info.error) aboutStatus.textContent = '检查失败'
-        else if (info.disabled) aboutStatus.textContent = '当前版本未开启更新检查'
-        else if (hasUpdate) aboutStatus.textContent = `有新版本 ${latest}`
-        else aboutStatus.textContent = '已是最新版本'
-      }
+      if (info.error) setAboutStatus('检查失败', 'error')
+      else if (info.disabled) setAboutStatus('未开启更新检查', 'disabled')
+      else if (hasUpdate) setAboutStatus(`有新版本 ${latest}`, 'available')
+      else setAboutStatus('已是最新版本', 'latest')
 
       if (aboutMsg) aboutMsg.textContent = info.error || ''
+      if (aboutTitle) aboutTitle.textContent = latest ? `画境 ${latest} 更新公告` : '关于画境'
+      if (aboutSubtitle) {
+        aboutSubtitle.textContent = latest
+          ? hasUpdate ? '下方为本版本的更新说明' : '当前已是最新版本，可查看本版本说明'
+          : '查看当前版本与更新检查结果'
+      }
+      if (aboutLatestItem) aboutLatestItem.hidden = !latest
+      if (aboutLatest) aboutLatest.textContent = latest || '-'
+      if (aboutVersionSep) aboutVersionSep.hidden = !latest
 
       // 只要拿到了最新版本信息就展示它的更新日志，不只限于「有新版本」
       if (aboutNotesWrap && aboutNotes) {
         aboutNotesWrap.hidden = !latest
         if (aboutNotesTitle) {
-          aboutNotesTitle.textContent = latest ? `最新版本 ${latest} 的更新内容` : '更新内容'
+          aboutNotesTitle.textContent = latest ? `${latest} 更新公告` : '更新公告'
         }
-        // 纯文本写入：releaseNotes 来自外部源，不能当 HTML 解析
-        aboutNotes.textContent = String(info.releaseNotes || '').trim() || '这个版本没有提供更新说明'
+        const published = aboutDateLabel(info.publishedAt)
+        if (aboutPublished) {
+          aboutPublished.textContent = published
+          aboutPublished.hidden = !published
+        }
+        if (latest) renderAboutNotes(info.releaseNotes, info.latestVersion)
+        else aboutNotes.replaceChildren()
       }
-
-      if (aboutDownload) {
-        const url = hasUpdate ? info.downloadUrl || info.pageUrl : ''
-        aboutDownload.hidden = !url
-        aboutDownload.href = url || '#'
-        aboutDownload.textContent = info.downloadUrl ? '下载安装包' : '前往发布页'
+      if (aboutEmpty) {
+        aboutEmpty.hidden = Boolean(latest)
+        if (!latest) {
+          aboutEmpty.textContent = info.error
+            ? '暂时无法获取更新公告'
+            : info.disabled
+              ? '当前版本未开启更新检查'
+              : '暂无更新公告'
+        }
       }
 
       avatarButton?.classList.toggle('has-update-dot', hasUpdate)
@@ -7613,14 +7718,22 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       if (aboutChecking) return
       aboutChecking = true
       if (aboutRecheck) aboutRecheck.disabled = true
-      if (aboutStatus) aboutStatus.textContent = '正在检查更新…'
+      setAboutStatus('正在检查更新…', 'checking')
+      if (aboutEmpty && aboutNotesWrap?.hidden) {
+        aboutEmpty.hidden = false
+        aboutEmpty.textContent = '正在获取最新版本公告…'
+      }
       if (aboutMsg) aboutMsg.textContent = ''
       try {
         const info = await getUpdateStatus(force)
         markUpdateChecked()
         applyUpdateStatus(info)
       } catch (error) {
-        if (aboutStatus) aboutStatus.textContent = '检查失败'
+        setAboutStatus('检查失败', 'error')
+        if (aboutEmpty && aboutNotesWrap?.hidden) {
+          aboutEmpty.hidden = false
+          aboutEmpty.textContent = '暂时无法获取更新公告'
+        }
         // 网络层抛的是 TypeError，直接显示 message 会是英文
         if (aboutMsg) {
           aboutMsg.textContent = error instanceof ApiRequestError

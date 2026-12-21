@@ -826,27 +826,42 @@
   </div>
 
   <div class="modal" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
-    <div class="modal-sheet narrow">
-      <header class="modal-head">
-        <div>
-          <p class="modal-kicker">版本</p>
+    <div class="modal-sheet about-sheet">
+      <header class="modal-head about-head">
+        <div class="about-head-copy">
+          <p class="modal-kicker">版本公告</p>
           <h3 id="about-title">关于画境</h3>
+          <p class="about-subtitle" id="about-subtitle">查看当前版本与最新更新说明</p>
         </div>
         <button class="button secondary modal-close" id="about-close" type="button">关闭</button>
       </header>
-      <div class="modal-body narrow-body">
+      <div class="modal-body about-body">
         <div class="about-panel">
-          <p class="about-version">当前版本 <strong id="about-current">-</strong></p>
-          <p class="about-status" id="about-status" role="status">正在检查更新…</p>
+          <div class="about-meta">
+            <div class="about-version-item">
+              <span>当前版本</span>
+              <strong id="about-current">-</strong>
+            </div>
+            <span class="about-version-sep" id="about-version-sep" aria-hidden="true" hidden>→</span>
+            <div class="about-version-item" id="about-latest-item" hidden>
+              <span>最新版本</span>
+              <strong id="about-latest">-</strong>
+            </div>
+            <p class="about-status" id="about-status" role="status" data-state="checking">正在检查更新…</p>
+          </div>
           <div class="about-notes-wrap" id="about-notes-wrap" hidden>
-            <p class="about-notes-title" id="about-notes-title">更新内容</p>
-            <div class="about-notes" id="about-notes" tabindex="0" aria-label="更新内容"></div>
+            <header class="about-notes-head">
+              <p class="about-notes-title" id="about-notes-title">更新公告</p>
+              <span class="about-published" id="about-published"></span>
+            </header>
+            <article class="about-notes" id="about-notes" tabindex="0" aria-label="更新公告"></article>
           </div>
+          <p class="about-empty" id="about-empty" hidden>正在获取最新版本公告…</p>
           <p class="about-msg" id="about-msg" role="alert"></p>
-          <div class="modal-actions">
-            <a class="button primary" id="about-download" href="#" target="_blank" rel="noreferrer" hidden>下载安装包</a>
+          <footer class="about-foot">
+            <span class="about-foot-note">版本信息来自画境发布渠道</span>
             <button class="button secondary" id="about-recheck" type="button">重新检查</button>
-          </div>
+          </footer>
         </div>
       </div>
     </div>
