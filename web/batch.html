@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>画境 · 资产批量生图</title>
+  <title>画境 · 自由创作</title>
   <script>
     // 首屏前定主题，避免暗色用户先闪一下浅色
     ;(function () {
@@ -37,284 +37,102 @@
   <link rel="stylesheet" href="/src/lib/ai-busy.css">
   <link rel="stylesheet" href="/src/lib/generation-anim.css">
   <link rel="stylesheet" href="/src/lib/history-panel.css">
+  <link rel="stylesheet" href="/src/lib/studio-view.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23425a46'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='%23fffdf8' font-family='serif'%3E境%3C/text%3E%3C/svg%3E">
 </head>
-<body class="batch-shell">
-  <div class="app">
-    <aside class="side-rail">
-      <div class="rail-brand">
-        <div class="brand-mark" aria-hidden="true">境</div>
-        <div class="rail-brand-text">
-          <h1>画境</h1>
-          <p>资产创作工作台</p>
-        </div>
-      </div>
-
-      <div class="mode-switch" role="tablist" aria-label="工作模式">
-        <button type="button" data-mode="batch" role="tab" aria-selected="false">批量</button>
-        <button type="button" data-mode="create" role="tab" aria-selected="true">创作</button>
-      </div>
-
-      <div class="rail-nav-group" data-mode-group="batch" hidden>
-        <nav class="tabs rail-nav" role="tablist" aria-label="批量页面">
-          <button class="tab active" id="tab-import" data-tab="import" type="button" role="tab" aria-selected="true" aria-controls="panel-import" tabindex="0">资产导入</button>
-          <button class="tab" id="tab-role" data-tab="role" type="button" role="tab" aria-selected="false" aria-controls="panel-role" tabindex="-1">
-                  角色资产 <span class="tab-count" data-count="role">0</span>
-                </button>
-          <button class="tab" id="tab-scene" data-tab="scene" type="button" role="tab" aria-selected="false" aria-controls="panel-scene" tabindex="-1">
-                  场景资产 <span class="tab-count" data-count="scene">0</span>
-                </button>
-          <button class="tab" id="tab-prop" data-tab="prop" type="button" role="tab" aria-selected="false" aria-controls="panel-prop" tabindex="-1">
-                  道具资产 <span class="tab-count" data-count="prop">0</span>
-                </button>
-          <button class="tab" id="tab-style" data-tab="style" type="button" role="tab" aria-selected="false" aria-controls="panel-style" tabindex="-1">风格设定</button>
-        </nav>
-      </div>
-
-      <div class="rail-nav-group" data-mode-group="create">
-        <nav class="tabs rail-nav" role="tablist" aria-label="创作页面">
-          <button class="tab" id="tab-free" data-tab="free" type="button" role="tab" aria-selected="false" aria-controls="panel-free" tabindex="-1">自由创作</button>
-          <a class="tab rail-link" id="tab-face" href="/face.html" title="打开捏脸工作台">捏脸</a>
-          <a class="tab rail-link" id="tab-gallery" href="/gallery.html" title="打开生成画廊">画廊</a>
-        </nav>
-      </div>
-
-      <div class="rail-foot">
-        <div class="user-avatar" id="user-avatar" tabindex="0" role="button" aria-haspopup="menu" aria-label="账户菜单">
-                  <span class="avatar-letter" id="avatar-letter" aria-hidden="true">境</span>
-                  <div class="avatar-menu" id="avatar-menu" role="menu">
-                    <span class="avatar-name" id="header-user"></span>
-                    <button class="history-entry" id="rename-button" type="button" role="menuitem">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 20h4l10-10-4-4L4 16v4Z"></path>
-                        <path d="m13.5 6.5 4 4"></path>
-                      </svg>
-                      <span>修改名称</span>
-                    </button>
-                    <button class="history-entry" id="feedback-button" type="button" role="menuitem">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"></path>
-                        <path d="M8 9h8"></path>
-                        <path d="M8 13h5"></path>
-                      </svg>
-                      <span>意见反馈</span>
-                    </button>
-                    <button class="history-entry" id="settings-menu-button" type="button" role="menuitem" aria-expanded="false" aria-controls="avatar-settings">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="3"></circle>
-                        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.89a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V8.96a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1z"></path>
-                      </svg>
-                      <span>设置</span>
-                    </button>
-                    <div class="avatar-settings" id="avatar-settings" hidden>
-                      <div class="settings-block">
-                        <p class="settings-label">结果视图</p>
-                        <div class="settings-segment" id="settings-result-view" role="group" aria-label="结果视图">
-                          <button type="button" data-result-view="collage" aria-pressed="true">拼图</button>
-                          <button type="button" data-result-view="single" aria-pressed="false">单图</button>
-                        </div>
-                        <p class="settings-hint">拼图展示全部生成结果，可拖动排序；单图只显示最近一张。</p>
-                      </div>
-                      <div class="settings-block">
-                        <p class="settings-label">外观</p>
-                        <div class="settings-segment" id="settings-theme" role="group" aria-label="外观">
-                          <button type="button" data-theme-choice="system" aria-pressed="true">系统</button>
-                          <button type="button" data-theme-choice="light" aria-pressed="false">浅色</button>
-                          <button type="button" data-theme-choice="dark" aria-pressed="false">深色</button>
-                        </div>
-                      </div>
-                    </div>
-                    <button class="history-entry" id="about-button" type="button" role="menuitem">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9"></circle>
-                        <path d="M12 11v5"></path>
-                        <path d="M12 8h.01"></path>
-                      </svg>
-                      <span id="about-menu-label">关于画境</span>
-                      <span class="menu-version" id="about-menu-version" aria-hidden="true"></span>
-                    </button>
-                    <button class="logout-button" id="logout-button" type="button" role="menuitem">退出登录</button>
-                  </div>
-                </div>
-      </div>
-    </aside>
-
-    <div class="app-main">
-      <header class="topbar">
-        <div class="crumb">
-          <span class="crumb-app">画境</span>
-          <span class="crumb-sep" aria-hidden="true">/</span>
-          <strong id="page-title">自由创作</strong>
-        </div>
-        <div class="header-actions" id="header-actions" hidden>
-          <button class="button secondary" id="header-projects" type="button">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                    </svg>
-                    <span>项目</span>
-                  </button>
-                  <button class="button secondary" id="header-import" type="button">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M12 16V4"></path>
-                      <path d="m7.5 8.5 4.5-4.5 4.5 4.5"></path>
-                      <path d="M5 14v5h14v-5"></path>
-                    </svg>
-                    <span>导入资产 JSON</span>
-                  </button>
-        </div>
-        <div class="topbar-actions">
-          <button class="button secondary" id="history-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="history-panel" title="查看生成记录">生成记录</button>
-          <div class="layout-switch" id="free-layout-switch" role="group" aria-label="创作布局" hidden>
-            <button type="button" data-free-layout="stack" aria-pressed="true" title="预览在上、输入条贴底">上下</button>
-            <button type="button" data-free-layout="split" aria-pressed="false" title="表单在左、预览在右">左右</button>
-          </div>
-        </div>
-      </header>
-
-    <main>
-      <input id="file-input" type="file" accept=".json,application/json" hidden>
-      <input id="ref-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-      <input id="style-import" type="file" accept=".json,application/json" hidden>
-
-      <div class="dataset-bar" id="dataset-bar" hidden>
-        <div class="dataset-info">
-          <div class="dataset-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-            </svg>
-          </div>
-          <div class="u-min-0">
-            <p class="dataset-name" id="dataset-name">未导入文件</p>
-            <p class="dataset-meta" id="dataset-meta">导入资产 JSON 后开始批量生成</p>
-          </div>
-        </div>
-        <div class="dataset-stats">
-          <div class="dataset-stat"><strong data-count="role">0</strong>角色</div>
-          <div class="dataset-stat"><strong data-count="scene">0</strong>场景</div>
-          <div class="dataset-stat"><strong data-count="prop">0</strong>道具</div>
-          <div class="dataset-stat"><strong data-count="all">0</strong>总计</div>
-        </div>
-      </div>
-
-      <section class="page" id="panel-import" role="tabpanel" aria-labelledby="tab-import" data-panel="import">
-        <div class="workspace-head">
-          <div>
-            <h2>导入资产表</h2>
-            <p>读取顶层 <code>role</code>、<code>scene</code>、<code>prop</code>，自动拆解每个资产的字段与生图提示词。</p>
-          </div>
-          <div class="legend">
-            <span class="badge">字段原样保留</span>
-            <span class="badge">提示词可编辑</span>
-            <span class="badge">逐项独立参数</span>
-          </div>
-        </div>
-
-        <div class="import-layout">
-          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖入资产 JSON 文件">
-            <div class="dropzone-inner">
-              <div class="drop-icon" aria-hidden="true">JSON</div>
-              <h2>把资产文件放到这里</h2>
-              <p>支持这份导演分镜资产 JSON 的 <strong>role / scene / prop</strong> 结构。<br>文件只在本页解析，并保存在当前浏览器中。</p>
-              <button class="button primary" type="button">选择 JSON 文件</button>
-            </div>
-          </div>
-
-          <aside class="import-notes">
-            <div>
-              <h3>导入后会得到什么</h3>
-              <div class="note-row">
-                <span class="note-index">01</span>
-                <div><strong>按资产类型分页</strong>角色、场景、道具各自独立成表，数量自动统计。</div>
-              </div>
-              <div class="note-row">
-                <span class="note-index">02</span>
-                <div><strong>每个字段成为参数</strong>【姓名】、颜值定位、空间结构、材质等字段完整拆开显示。</div>
-              </div>
-              <div class="note-row">
-                <span class="note-index">03</span>
-                <div><strong>批量生成队列</strong>勾选后顺序生成，每项独立画面比例，可随时停止后续任务。</div>
+<body class="batch-shell studio-shell" data-mode="create">
+  <header class="studio-topbar">
+    <div class="studio-topbar-left">
+      <a class="studio-brand" href="/batch.html" aria-label="画境首页">
+        <span class="studio-brand-mark" aria-hidden="true">境</span>
+        <span class="studio-brand-name">画境</span>
+      </a>
+      <nav class="studio-nav-links" aria-label="功能导航">
+        <button class="tab active" id="tab-free" data-tab="free" type="button" aria-selected="true">自由创作</button>
+        <a class="tab rail-link" id="tab-face" href="/face.html" title="打开捏脸工作台">捏脸</a>
+        <a class="tab rail-link" id="tab-gallery" href="/gallery.html" title="打开生成画廊">画廊</a>
+      </nav>
+    </div>
+    <div class="studio-topbar-right">
+      <button class="studio-top-btn" id="history-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="history-panel">生成记录</button>
+      <button class="studio-top-btn" id="studio-theme-toggle" type="button" title="切换浅色 / 深色">深色</button>
+      <div class="user-avatar" id="user-avatar" tabindex="0" role="button" aria-haspopup="menu" aria-label="账户菜单">
+        <span class="avatar-letter" id="avatar-letter" aria-hidden="true">境</span>
+        <div class="avatar-menu" id="avatar-menu" role="menu">
+          <span class="avatar-name" id="header-user"></span>
+          <button class="history-entry" id="rename-button" type="button" role="menuitem">修改名称</button>
+          <button class="history-entry" id="feedback-button" type="button" role="menuitem">意见反馈</button>
+          <button class="history-entry" id="settings-menu-button" type="button" role="menuitem" aria-expanded="false" aria-controls="avatar-settings">设置</button>
+          <div class="avatar-settings" id="avatar-settings" hidden>
+            <div class="settings-block">
+              <p class="settings-label">外观</p>
+              <div class="settings-segment" id="settings-theme" role="group" aria-label="外观">
+                <button type="button" data-theme-choice="system" aria-pressed="true">系统</button>
+                <button type="button" data-theme-choice="light" aria-pressed="false">浅色</button>
+                <button type="button" data-theme-choice="dark" aria-pressed="false">深色</button>
               </div>
             </div>
-
-            <div class="type-cards">
-              <div class="type-card"><strong data-count="role">0</strong><span>角色资产</span></div>
-              <div class="type-card"><strong data-count="scene">0</strong><span>场景资产</span></div>
-              <div class="type-card"><strong data-count="prop">0</strong><span>道具资产</span></div>
-            </div>
-          </aside>
+          </div>
+          <button class="history-entry" id="about-button" type="button" role="menuitem">
+            <span id="about-menu-label">关于画境</span><span class="menu-version" id="about-menu-version" aria-hidden="true"></span>
+          </button>
+          <button class="logout-button" id="logout-button" type="button" role="menuitem">退出登录</button>
         </div>
-      </section>
+      </div>
+    </div>
+  </header>
 
-      <section class="page" id="panel-role" role="tabpanel" aria-labelledby="tab-role" data-panel="role" hidden></section>
-      <section class="page" id="panel-scene" role="tabpanel" aria-labelledby="tab-scene" data-panel="scene" hidden></section>
-      <section class="page" id="panel-prop" role="tabpanel" aria-labelledby="tab-prop" data-panel="prop" hidden></section>
-      <section class="page" id="panel-style" role="tabpanel" aria-labelledby="tab-style" data-panel="style" hidden></section>
+  <main class="studio-main">
+    <span id="page-title" hidden>自由创作</span>
+    <section class="page studio-page" id="panel-free" role="tabpanel" aria-labelledby="tab-free" data-panel="free">
+      <div class="free-layout studio-free-layout" data-layout="stack">
+        
+        <form class="free-form studio-form" id="free-form" novalidate>
+          <!-- 参考图缩略条：由 studio-view.js 渲染到工作台顶部 -->
+          <div class="free-ref-stack studio-ref-legacy" id="free-ref-stack" hidden></div>
 
-      <section class="page" id="panel-free" role="tabpanel" aria-labelledby="tab-free" data-panel="free" hidden>
-        <div class="free-layout" data-layout="stack">
-          <form class="free-form composer" id="free-form">
-            <div class="free-ref-stack" id="free-ref-stack" hidden></div>
-            <div class="input-bar prompt-shell" id="free-prompt-shell">
-              <div class="input-main">
+          <div class="studio-composer-wrap">
+            <div class="input-bar prompt-shell studio-composer" id="free-prompt-shell">
+              <div class="input-main studio-input-main">
                 <textarea
-                  class="textarea"
+                  class="studio-textarea textarea"
                   id="free-prompt"
                   rows="1"
+                  maxlength="12000"
                   aria-label="自由创作提示词"
                   placeholder="描述你想看见的画面，可直接粘贴或拖入参考图"
                   required
                 ></textarea>
-                <div class="free-ref-busy" id="free-ref-busy" hidden>
-                  <span class="free-ref-spinner" aria-hidden="true"></span>
-                  <span>参考图上传中…</span>
-                </div>
-                <input id="free-ref-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
               </div>
+              <div class="studio-composer-actions">
+                <button type="button" class="studio-optimize-btn" id="studio-optimize-btn" title="AI 优化提示词">✦ AI 优化</button>
+                <button type="submit" class="studio-send-btn" id="free-submit" title="生成图像" aria-label="生成图像">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="m5.5 11.5 6.5-6.5 6.5 6.5"></path></svg>
+                </button>
+              </div>
+              <div class="free-ref-busy" id="free-ref-busy" hidden>
+                <span class="free-ref-spinner" aria-hidden="true"></span>
+                <span>参考图上传中…</span>
+              </div>
+              <input id="free-ref-file" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
 
-              <section class="revise-inline" id="free-revise" aria-label="改写提示词" hidden>
+              <!-- 原内联 AI 改写面板完整保留在输入框正下方，点击「AI 改写」即打开它 -->
+              <section class="revise-inline studio-revise-inline" id="free-revise" aria-label="改写提示词" hidden>
                 <header class="revise-inline-head">
                   <span class="revise-inline-badge">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"></path>
-                      <path d="M13.5 6.5l4 4"></path>
-                    </svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"></path><path d="M13.5 6.5l4 4"></path></svg>
                     AI 改写
                   </span>
-                  <span class="revise-inline-count">
-                    改的是当前这条 <b id="free-revise-len">0</b> 字提示词
-                  </span>
-                  <button
-                    class="revise-inline-peek"
-                    id="free-revise-peek"
-                    type="button"
-                    aria-expanded="false"
-                  >
-                    查看
-                  </button>
-                  <button
-                    class="revise-inline-close"
-                    id="free-revise-close"
-                    type="button"
-                    title="收起改写面板"
-                    aria-label="收起改写面板"
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M6 6l12 12"></path>
-                      <path d="M18 6L6 18"></path>
-                    </svg>
+                  <span class="revise-inline-count">改的是当前这条 <b id="free-revise-len">0</b> 字提示词</span>
+                  <button class="revise-inline-peek" id="free-revise-peek" type="button" aria-expanded="false">查看</button>
+                  <button class="revise-inline-close" id="free-revise-close" type="button" title="收起改写面板" aria-label="收起改写面板">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
                   </button>
                 </header>
-
                 <div class="revise-inline-origin" id="free-revise-origin" hidden></div>
-
                 <div class="revise-inline-body">
                   <div class="revise-inline-field">
-                    <textarea
-                      id="free-revise-instruction"
-                      rows="2"
-                      maxlength="2000"
-                      placeholder="说一句怎么改，例如：把夜景改成清晨，雾气再淡一点"
-                    ></textarea>
+                    <textarea id="free-revise-instruction" rows="2" maxlength="2000" placeholder="说一句怎么改，例如：把夜景改成清晨，雾气再淡一点"></textarea>
                     <div class="revise-inline-presets" id="free-revise-presets">
                       <button type="button" data-preset="改成清晨，去掉黑红烟雾">改成清晨</button>
                       <button type="button" data-preset="换成雪景，其余不变">换成雪景</button>
@@ -323,403 +141,205 @@
                     </div>
                   </div>
                 </div>
-
                 <div class="revise-inline-result" id="free-revise-result" hidden>
-                  <div class="revise-inline-result-head">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 12.5l4.5 4.5L19 7"></path>
-                    </svg>
-                    已改好
-                    <em id="free-revise-note"></em>
-                  </div>
+                  <div class="revise-inline-result-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>已改好<em id="free-revise-note"></em></div>
                   <div class="revise-inline-result-body" id="free-revise-result-body"></div>
                 </div>
-
                 <footer class="revise-inline-foot">
-                  <button class="revise-inline-chip is-on" id="free-revise-use-refs" type="button">
-                    <i aria-hidden="true"></i><span id="free-revise-use-refs-text">参考图</span>
-                  </button>
-                  <button class="revise-inline-chip" id="free-revise-use-result" type="button">
-                    <span class="revise-inline-dot" aria-hidden="true"></span>上次结果
-                  </button>
+                  <button class="revise-inline-chip is-on" id="free-revise-use-refs" type="button"><i aria-hidden="true"></i><span id="free-revise-use-refs-text">参考图</span></button>
+                  <button class="revise-inline-chip" id="free-revise-use-result" type="button"><span class="revise-inline-dot" aria-hidden="true"></span>上次结果</button>
                   <span class="revise-inline-status" id="free-revise-status"></span>
-                  <button class="revise-inline-btn" id="free-revise-again" type="button" hidden>
-                    重新改写
-                  </button>
+                  <button class="revise-inline-btn" id="free-revise-again" type="button" hidden>重新改写</button>
                   <button class="revise-inline-btn" id="free-revise-cancel" type="button">取消</button>
-                  <button class="revise-inline-btn is-primary" id="free-revise-run" type="button">
-                    <span id="free-revise-run-text">开始改写</span>
-                  </button>
+                  <button class="revise-inline-btn is-primary" id="free-revise-run" type="button"><span id="free-revise-run-text">开始改写</span></button>
                 </footer>
               </section>
-
-              <div class="input-toolbar">
-                <button class="input-add" id="free-add-ref" type="button" title="添加参考图" aria-label="添加参考图">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 5v14"></path>
-                    <path d="M5 12h14"></path>
-                  </svg>
-                </button>
-                <div class="prompt-float-tools" aria-label="提示词快捷操作">
-                  <button
-                    class="prompt-float-button"
-                    id="free-prompt-optimize"
-                    type="button"
-                    title="AI 优化提示词"
-                    aria-label="AI 优化提示词"
-                    hidden
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M12 3.5l1.7 4.3 4.3 1.7-4.3 1.7L12 15.5l-1.7-4.3L6 9.5l4.3-1.7z"></path>
-                      <path d="M18.6 15.4l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"></path>
-                    </svg>
-                  </button>
-                  <button
-                    class="prompt-float-button"
-                    id="free-prompt-revise"
-                    type="button"
-                    title="改写提示词"
-                    aria-label="改写提示词"
-                    hidden
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"></path>
-                      <path d="M13.5 6.5l4 4"></path>
-                    </svg>
-                  </button>
-                  <button
-                    class="prompt-float-button"
-                    id="free-prompt-maximize"
-                    type="button"
-                    title="最大化提示词"
-                    aria-label="最大化提示词"
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M8.5 3.5h-5v5"></path>
-                      <path d="M15.5 3.5h5v5"></path>
-                      <path d="M20.5 15.5v5h-5"></path>
-                      <path d="M3.5 15.5v5h5"></path>
-                    </svg>
-                  </button>
-                  <button
-                    class="prompt-float-button"
-                    id="free-prompt-copy"
-                    type="button"
-                    title="复制提示词"
-                    aria-label="复制提示词"
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <rect x="9" y="9" width="11" height="11" rx="2"></rect>
-                      <path d="M5 15V5a2 2 0 0 1 2-2h10"></path>
-                    </svg>
-                  </button>
-                </div>
-                <button class="input-send" id="free-submit" type="submit" title="生成图像" aria-label="生成图像">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 19V5"></path>
-                    <path d="m5.5 11.5 6.5-6.5 6.5 6.5"></path>
-                  </svg>
-                </button>
-              </div>
             </div>
-
-            <div class="composer-meta">
-              <div class="meta-fields">
-                <div class="meta-field">
-                  <select class="select" id="free-model" data-model-select aria-label="生图模型"></select>
-                </div>
-                <span class="meta-dot" aria-hidden="true">·</span>
-                <div class="meta-field">
-                  <select class="select" id="free-ratio" data-ratio-select data-menu-compact aria-label="画面比例">
-                    <option value="1:1">1:1</option>
-                    <option value="4:3">4:3</option>
-                    <option value="3:4">3:4</option>
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                    <option value="3:2">3:2</option>
-                    <option value="2:3">2:3</option>
-                    <option value="5:4">5:4</option>
-                    <option value="4:5">4:5</option>
-                    <option value="21:9">21:9</option>
-                    <option value="2:1">2:1</option>
-                    <option value="1:2">1:2</option>
-                    <option value="3:1">3:1</option>
-                    <option value="1:3">1:3</option>
-                  </select>
-                </div>
-                <span class="meta-dot" aria-hidden="true">·</span>
-                <div class="meta-field">
-                  <select class="select" id="free-resolution" data-resolution-select data-menu-compact aria-label="分辨率" title="只显示当前模型实际支持的档位；生成后会显示真实像素尺寸">
-                    <option value="auto">自动</option>
-                    <option value="1K">1K</option>
-                    <option value="2K">2K</option>
-                    <option value="4K">4K</option>
-                  </select>
-                </div>
-                <span class="meta-dot" aria-hidden="true">·</span>
-                <div class="meta-field">
-                  <select class="select" id="free-style" aria-label="风格"></select>
-                  <button class="meta-edit" id="free-style-edit" type="button" title="编辑风格" aria-label="编辑风格" hidden>
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"></path>
-                      <path d="m13.5 6.5 4 4"></path>
-                    </svg>
-                  </button>
-                </div>
-                <span class="meta-dot" id="free-background-dot" aria-hidden="true" hidden>·</span>
-                <div class="meta-field" id="free-background-field" hidden>
-                  <select class="select" id="free-background" data-menu-compact aria-label="背景" title="背景输出方式；仅支持该参数的模型显示">
-                    <option value="opaque">不透明</option>
-                    <option value="transparent">透明</option>
-                    <option value="auto">自动</option>
-                  </select>
-                </div>
-                <span class="meta-dot" aria-hidden="true">·</span>
-                <div class="meta-field">
-                  <select class="select" id="free-image-count" data-menu-compact aria-label="生成张数">
-                    <option value="1">1 张</option>
-                    <option value="2">2 张</option>
-                    <option value="3">3 张</option>
-                    <option value="4">4 张</option>
-                  </select>
-                </div>
-              </div>
-              <div class="meta-info">
-                <span class="meta-count"><span id="free-count">0</span> 字</span>
-                <span class="free-status" id="free-status" aria-live="polite">等待你的想象</span>
-              </div>
+            <div class="studio-status-line">
+              <span id="free-status" class="free-status" aria-live="polite">等待你的想象</span>
+              <span class="studio-status-right">
+                <button type="button" class="studio-inline-link" id="studio-maximize-btn">放大编辑</button>
+                <span class="meta-count"><span id="free-count">0</span> / 12000 字</span>
+              </span>
             </div>
             <p class="resolution-note" id="free-resolution-note" aria-live="polite" hidden></p>
-
-                        <div class="free-progress" id="free-progress">
-                          <div class="free-progress-meta">
-                            <span id="free-progress-label">正在理解画面</span>
-                            <span id="free-elapsed">00:00</span>
-                          </div>
-                          <div class="progress-track">
-                            <div class="progress-bar" id="free-progress-bar"></div>
-                          </div>
-                        </div>
-          </form>
-
-          <article class="free-preview" id="free-preview">
-            <div class="preview-placeholder">
-              <div class="preview-placeholder-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                  <path d="m4 17 5-5 4 4 2-2 5 5"></path>
-                </svg>
-              </div>
-              <strong>你的创作画布</strong>
-              <span>输入提示词并生成，画面将在这里呈现</span>
+            <div class="free-progress" id="free-progress">
+              <div class="free-progress-meta"><span id="free-progress-label">正在理解画面</span><span id="free-elapsed">00:00</span></div>
+              <div class="progress-track"><div class="progress-bar" id="free-progress-bar"></div></div>
             </div>
+          </div>
+
+          <!-- 胶囊工具栏：新视图渲染胶囊，真实 select 放在下方隐藏状态层，供原引擎读写 -->
+          <div class="studio-toolbar" id="studio-toolbar">
+            <div class="studio-pills" id="studio-pills"></div>
+            <div class="studio-view-tools">
+              <button type="button" class="studio-icon-btn" id="studio-refresh-history" title="刷新生成记录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
+              </button>
+              <button type="button" class="studio-icon-btn active" data-studio-cols="4" title="四列网格">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"></rect></svg>
+              </button>
+              <button type="button" class="studio-icon-btn" data-studio-cols="2" title="双列大图">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="6.5" rx="1.2"></rect><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.2"></rect></svg>
+              </button>
+              <button type="button" class="studio-icon-btn" id="studio-search-toggle" title="搜索提示词或名称">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="M16 16l4.5 4.5"></path></svg>
+              </button>
+            </div>
+            <div class="studio-search-pop" id="studio-search-pop" hidden>
+              <input type="search" class="input" id="studio-search-input" placeholder="搜索名称或提示词…" />
+            </div>
+          </div>
+
+          <!-- 原引擎使用的真实控件：隐藏但保留在 DOM 中，不设置 [hidden]，所有 change/input 事件照常触发 -->
+          <div class="studio-legacy-controls" aria-hidden="true">
+            <select class="select" id="free-model" data-model-select aria-label="生图模型" tabindex="-1"></select>
+            <select class="select" id="free-ratio" data-ratio-select tabindex="-1">
+              <option value="1:1">1:1</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
+              <option value="16:9">16:9</option><option value="9:16">9:16</option><option value="3:2">3:2</option>
+              <option value="2:3">2:3</option><option value="5:4">5:4</option><option value="4:5">4:5</option>
+              <option value="21:9">21:9</option><option value="2:1">2:1</option><option value="1:2">1:2</option>
+              <option value="3:1">3:1</option><option value="1:3">1:3</option>
+            </select>
+            <select class="select" id="free-resolution" data-resolution-select aria-label="分辨率" tabindex="-1">
+              <option value="auto">自动</option><option value="1K">1K</option><option value="2K">2K</option><option value="4K">4K</option>
+            </select>
+            <span id="free-background-dot"></span>
+            <div class="meta-field" id="free-background-field">
+              <select class="select" id="free-background" aria-label="背景" tabindex="-1">
+                <option value="opaque">不透明</option><option value="transparent">透明</option><option value="auto">自动</option>
+              </select>
+            </div>
+            <div class="meta-field" id="free-style-field">
+              <select class="select" id="free-style" aria-label="风格" tabindex="-1"></select>
+            </div>
+            <select class="select" id="free-image-count" aria-label="生成张数" tabindex="-1">
+              <option value="1">1 张</option><option value="2">2 张</option><option value="3">3 张</option><option value="4">4 张</option>
+            </select>
+            <button type="button" id="free-style-edit" hidden tabindex="-1">编辑风格</button>
+            <button type="button" id="free-prompt-optimize" hidden tabindex="-1">优化</button>
+            <button type="button" id="free-prompt-revise" hidden tabindex="-1">改写</button>
+            <button type="button" id="free-prompt-maximize" tabindex="-1">最大化</button>
+            <button type="button" id="free-prompt-copy" tabindex="-1">复制</button>
+            <button type="button" id="free-add-ref" tabindex="-1">添加参考图</button>
+          </div>
+
+          <!-- 结果墙与隐藏的旧单图视图容器（保留 id 供引擎读写；新网格由 studio-view 渲染） -->
+          <div class="studio-browse-bar">
+            <span class="studio-browse-crumb">生成记录 / <strong>自由创作</strong></span>
+            <span class="studio-browse-count" id="studio-count-label"></span>
+          </div>
+          <div class="studio-grid" id="studio-grid"></div>
+
+          <article class="free-preview studio-legacy-preview" id="free-preview" hidden>
             <div class="free-collage" id="free-collage" hidden>
               <div class="free-collage-grid" id="free-collage-grid"></div>
             </div>
             <div class="free-single" id="free-single" hidden>
-              <div class="free-single-deck" id="free-single-deck">
-                <!-- 卡片由 renderFreeSingle 按结果墙顺序生成 -->
-                <button class="free-single-flip left" type="button" tabindex="-1" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M14.5 5.5 8 12l6.5 6.5"></path>
-                  </svg>
-                </button>
-                <button class="free-single-flip right" type="button" tabindex="-1" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M9.5 5.5 16 12l-6.5 6.5"></path>
-                  </svg>
-                </button>
-                <button class="free-single-zone left" type="button" data-single-step="-1" aria-label="上一张"></button>
-                <button class="free-single-zone right" type="button" data-single-step="1" aria-label="下一张"></button>
-              </div>
-              <span class="free-single-chip" id="free-single-ratio">16:9</span>
+              <div class="free-single-deck" id="free-single-deck"></div>
+              <span class="free-single-chip" id="free-single-ratio"></span>
               <div class="free-single-foot" id="free-single-foot">
                 <span class="free-single-dots" id="free-single-dots"></span>
-                <span class="free-single-count" id="free-single-count">1 / 1</span>
+                <span class="free-single-count" id="free-single-count"></span>
               </div>
-              <div class="free-single-loading" id="free-single-loading" hidden>
-                <span class="free-tile-spinner" aria-hidden="true"></span>
-                <span>正在绘制</span>
-              </div>
+              <div class="free-single-loading" id="free-single-loading" hidden><span class="free-tile-spinner"></span><span>正在绘制</span></div>
               <div class="image-tools">
-                <button class="glass-button" id="free-download" type="button" disabled>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 3v12"></path>
-                    <path d="m7.5 10.5 4.5 4.5 4.5-4.5"></path>
-                    <path d="M5 20h14"></path>
-                  </svg>
-                  下载
-                </button>
-                <button class="glass-button" id="free-maximize" type="button" disabled>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M8.5 3.5h-5v5"></path>
-                    <path d="M15.5 3.5h5v5"></path>
-                    <path d="M20.5 15.5v5h-5"></path>
-                    <path d="M3.5 15.5v5h5"></path>
-                  </svg>
-                  最大化
-                </button>
+                <button type="button" id="free-download"></button>
+                <button type="button" id="free-maximize"></button>
               </div>
             </div>
-            <button class="collage-to-bottom" id="free-to-bottom" type="button" aria-label="回到底部" title="回到底部">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 5v14"></path>
-                <path d="m6 13 6 6 6-6"></path>
-              </svg>
-            </button>
+            <button type="button" id="free-to-bottom"></button>
           </article>
-        </div>
-      </section>
+        </form>
 
-      <div class="queue-panel" id="queue-panel" hidden>
-        <div class="queue-top">
-          <div class="u-min-0">
-            <p class="queue-title" id="queue-title">批量任务</p>
-            <p class="queue-detail" id="queue-detail">准备中</p>
-          </div>
-          <span class="queue-count" id="queue-count">0 / 0</span>
-        </div>
-        <div class="progress-track">
-          <div class="progress-bar" id="queue-progress"></div>
-        </div>
-        <div class="queue-actions">
-          <button class="button danger" id="stop-queue" type="button">停止后续任务</button>
+      </div>
+    </section>
+  </main>
+
+  
+  <div class="studio-detail" id="studio-detail" role="dialog" aria-modal="true" aria-label="图片详情" hidden>
+    <div class="studio-detail-main">
+      <div class="studio-detail-topbar">
+        <button type="button" class="studio-icon-btn" id="studio-detail-close" title="返回网格 (ESC)" aria-label="关闭详情">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+        <div class="studio-detail-actions">
+          <span class="studio-detail-cat">自由创作</span>
+          <button type="button" class="studio-icon-btn" id="studio-detail-copy" title="复制提示词">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>
+          </button>
+          <button type="button" class="studio-icon-btn" id="studio-detail-download" title="下载图片">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"></path></svg>
+          </button>
+          <button type="button" class="studio-icon-btn" id="studio-detail-use-ref" title="用作参考图">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M4 17l5-5 4 4 3-3 4 4"></path></svg>
+          </button>
+          <button type="button" class="studio-icon-btn" id="studio-detail-like" title="收藏这张图片（在参考图面板的「收藏的图片」里快速找到）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"></path></svg>
+          </button>
+          <button type="button" class="studio-icon-btn" id="studio-detail-preview" title="原图大图预览">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3.5h-5v5M15.5 3.5h5v5M20.5 15.5v5h-5M3.5 15.5v5h5"></path></svg>
+          </button>
         </div>
       </div>
-    </main>
+      <div class="studio-detail-stage"><img id="studio-detail-img" alt="生成大图" /></div>
     </div>
-  </div>
 
-  <div class="modal" id="asset-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-sheet">
-      <header class="modal-head">
-        <div>
-          <p class="modal-kicker" id="modal-kicker">资产字段</p>
-          <h3 id="modal-title">资产详情</h3>
-        </div>
-        <button class="button secondary modal-close" id="modal-close" type="button">关闭</button>
-      </header>
-
-      <div class="modal-body">
-        <aside class="field-list">
-          <h4>JSON 字段</h4>
-          <dl id="modal-fields"></dl>
-        </aside>
-
-        <section class="asset-prompt-editor">
-          <!-- 不要用 .prompt-editor：那是 prompt-tools.css 里最大化编辑器的浮层类名，会把它隐藏 -->
-          <h4>生图提示词</h4>
-          <div class="modal-prompt-field" id="modal-prompt-field">
-            <textarea class="textarea" id="modal-prompt" maxlength="4000" aria-label="资产生图提示词"></textarea>
-          </div>
-          <div class="prompt-meta">
-            <span>提示词会自动保存到当前浏览器</span>
-            <span><span id="modal-prompt-count">0</span> / 4000</span>
-          </div>
-
-          <div class="modal-params">
-            <div>
-              <label class="field-label" for="modal-ratio">画面比例</label>
-              <select class="select" id="modal-ratio" data-ratio-select>
-                <option value="1:1">1 : 1 方形</option>
-                <option value="4:3">4 : 3 横向</option>
-                <option value="3:4">3 : 4 纵向</option>
-                <option value="16:9">16 : 9 宽银幕</option>
-                <option value="9:16">9 : 16 竖屏</option>
-                <option value="3:2">3 : 2 横向</option>
-                <option value="2:3">2 : 3 纵向</option>
-                <option value="5:4">5 : 4 横向</option>
-                <option value="4:5">4 : 5 纵向</option>
-                <option value="21:9">21 : 9 超宽银幕</option>
-                <option value="2:1">2 : 1 宽幅</option>
-                <option value="1:2">1 : 2 竖幅</option>
-                <option value="3:1">3 : 1 全景</option>
-                <option value="1:3">1 : 3 长竖幅</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-label" for="modal-style">风格</label>
-              <select class="select" id="modal-style"></select>
-            </div>
-          </div>
-
-          <div class="modal-actions">
-            <button class="button primary" id="modal-generate" type="button">生成这张资产图</button>
-            <button class="button secondary" id="modal-revise-prompt" type="button" hidden>AI 改写</button>
-            <button class="button secondary" id="modal-reset-prompt" type="button">恢复自动提示词</button>
-          </div>
-
-          <div class="modal-result">
-            <button class="modal-result-thumb" id="modal-result-thumb" type="button">暂无图片</button>
-            <div class="modal-result-text" id="modal-result-text">
-              <strong>尚未生成</strong>
-              选择参数后点击生成，结果会与这条资产关联。
-            </div>
-          </div>
-
-          <section class="asset-history" id="modal-history" hidden>
-            <div class="asset-history-head">
-              <h4>历史生成</h4>
-              <span class="asset-kind" id="modal-history-hint"></span>
-            </div>
-            <div class="asset-history-grid" id="modal-history-grid"></div>
-          </section>
-        </section>
+    <aside class="studio-detail-panel">
+      <div class="studio-dp-header">
+        <div class="studio-dp-brand"><span class="studio-dp-word">画境</span><span class="studio-dp-time" id="studio-dp-time"></span></div>
+        <button type="button" class="studio-icon-btn" id="studio-dp-to-composer" title="载入参数到输入框">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+        </button>
       </div>
-    </div>
-  </div>
+      <div class="studio-dp-prompt-wrap">
+        <p class="studio-dp-prompt" id="studio-dp-prompt"></p>
+        <button type="button" class="studio-dp-more" id="studio-dp-more" hidden>展开全文</button>
+      </div>
+      <div class="studio-dp-tags" id="studio-dp-tags"></div>
+      <div class="studio-dp-stats" id="studio-dp-stats"></div>
 
-  <div class="modal" id="revise-modal" role="dialog" aria-modal="true" aria-labelledby="revise-title">
-    <div class="modal-sheet revise-sheet">
-      <header class="modal-head">
-        <div>
-          <p class="modal-kicker">AI 改写</p>
-          <h3 id="revise-title">改写提示词</h3>
+      <div class="studio-dp-section">
+        <span>重新生成</span>
+        <button type="button" class="studio-dp-text-btn" id="studio-action-rerun">直接重跑 ↻</button>
+      </div>
+      <div class="studio-dp-quick">
+        <button type="button" class="studio-dp-card" id="studio-action-revise"><strong>AI 改写重绘</strong><span>改光影 / 场景 / 机位</span></button>
+        <button type="button" class="studio-dp-card" id="studio-action-ref"><strong>用作参考图</strong><span>加入参考图再生成</span></button>
+        <button type="button" class="studio-dp-card" id="studio-action-hires"><strong>4K 高清重跑</strong><span>同提示词提高清晰度</span></button>
+        <button type="button" class="studio-dp-card" id="studio-action-style"><strong>换风格重跑</strong><span>叠加画境自由风格</span></button>
+      </div>
+
+      <div class="studio-dp-remix">
+        <div class="studio-dp-presets">
+          <button type="button" data-studio-preset="改成清晨，光线柔和，雾气轻薄">改成清晨</button>
+          <button type="button" data-studio-preset="换成雪景，其余保持不变">换成雪景</button>
+          <button type="button" data-studio-preset="增强电影感光影与空气透视">更电影感</button>
         </div>
-        <button class="button secondary modal-close" id="revise-close" type="button">关闭</button>
-      </header>
-
-      <div class="modal-body revise-body">
-        <div class="revise-current" id="revise-current" aria-label="当前提示词"></div>
-
-        <label class="field-label" for="revise-instruction">你想怎么改？</label>
-        <textarea
-          class="textarea"
-          id="revise-instruction"
-          rows="3"
-          maxlength="2000"
-          placeholder="例如：把夜景改成清晨。没点名的风格、色彩与设定会自动保留"
-        ></textarea>
-
-        <div class="revise-attachments">
-          <label class="revise-check" for="revise-use-refs">
-            <input type="checkbox" id="revise-use-refs" />
-            <span id="revise-use-refs-text">参考当前参考图</span>
-          </label>
-          <label class="revise-check" for="revise-use-result">
-            <input type="checkbox" id="revise-use-result" />
-            <span id="revise-use-result-text">参考当前已生成图片</span>
-          </label>
-        </div>
-        <div class="revise-thumbs" id="revise-thumbs" hidden></div>
-
-        <div class="revise-result" id="revise-result-wrap" hidden>
-          <div class="label-row">
-            <span>改写结果</span>
-            <span class="counter"><span id="revise-result-count">0</span> 字</span>
-          </div>
-          <textarea class="textarea" id="revise-result" aria-label="改写后的提示词"></textarea>
-        </div>
-
-        <p class="status-text" id="revise-status" role="status" aria-live="polite">只改你点名的部分，风格与其余设定自动保留</p>
-        <div class="modal-actions">
-          <button class="button primary" id="revise-run" type="button">开始改写</button>
-          <button class="button secondary" id="revise-apply" type="button" hidden>应用改写</button>
+        <textarea id="studio-remix-input" rows="2" maxlength="2000" placeholder="输入修改要求，例如：把夜景改成清晨，雾气再淡一点…"></textarea>
+        <label class="studio-check"><input type="checkbox" id="studio-remix-as-ref" /> 同时把当前图片作为参考图</label>
+        <div class="studio-dp-remix-btns">
+          <button type="button" class="studio-btn secondary" id="studio-remix-revise-btn">AI 改写</button>
+          <button type="button" class="studio-btn primary" id="studio-remix-run-btn">生成修改版</button>
         </div>
       </div>
-    </div>
+
+      <div class="studio-dp-collapse">
+        <div class="studio-dp-item" id="studio-style-collapse">
+          <button type="button" class="studio-dp-head">更换风格 <span>⌄</span></button>
+          <div class="studio-dp-body">
+            <div class="studio-style-picks" id="studio-style-picks"></div>
+          </div>
+        </div>
+        <div class="studio-dp-item">
+          <button type="button" class="studio-dp-head">完整参数 <span>⌄</span></button>
+          <div class="studio-dp-body" id="studio-meta-body"></div>
+        </div>
+      </div>
+    </aside>
+    <div class="studio-detail-strip" id="studio-detail-strip"></div>
   </div>
+
 
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图片大图预览">
     <div class="lightbox-stage" id="lightbox-stage">
@@ -727,24 +347,7 @@
       <button class="lightbox-close" id="lightbox-close" type="button" aria-label="关闭大图">×</button>
     </div>
   </div>
-
-  <div class="drawer-backdrop" id="projects-backdrop" hidden></div>
-  <aside class="drawer" id="projects-drawer" role="dialog" aria-modal="true" aria-labelledby="projects-title" hidden>
-    <div class="drawer-head">
-      <div>
-        <h2 id="projects-title">项目</h2>
-        <p>每个项目是一份独立的资产数据，保存在本地</p>
-      </div>
-      <button class="drawer-close" id="projects-close" type="button" aria-label="关闭">×</button>
-    </div>
-    <div class="drawer-body" id="projects-list"></div>
-    <div class="drawer-foot">
-      <button class="button primary" id="projects-new" type="button">＋ 新建空项目</button>
-      <button class="button secondary" id="projects-import" type="button">导入 JSON 新建项目</button>
-    </div>
-  </aside>
-
-  <div class="modal" id="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+<div class="modal" id="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title">
     <div class="modal-sheet narrow">
       <header class="modal-head">
         <div>
@@ -768,7 +371,6 @@
       </div>
     </div>
   </div>
-
   <div class="modal" id="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title"
        aria-describedby="feedback-intro">
     <div class="modal-sheet narrow feedback-sheet">
@@ -825,7 +427,6 @@
       </div>
     </div>
   </div>
-
   <div class="modal" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
     <div class="modal-sheet about-sheet">
       <header class="modal-head about-head">
@@ -867,7 +468,6 @@
       </div>
     </div>
   </div>
-
   <div class="modal" id="free-style-modal" role="dialog" aria-modal="true" aria-labelledby="free-style-title">
     <div class="modal-sheet narrow">
       <header class="modal-head">
@@ -896,9 +496,7 @@
       </div>
     </div>
   </div>
-
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
   <div class="history-panel" id="history-panel" role="dialog" aria-label="生成记录">
     <div class="history-head">
       <span class="history-title">生成记录</span>

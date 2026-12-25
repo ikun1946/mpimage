@@ -1,9 +1,9 @@
 {
   "name": "mpimage",
-  "version": "1.0.90",
+  "version": "1.0.91",
   "private": true,
   "type": "module",
-  "description": "画境生图：前后端分离的单张工作台与资产批量工作台",
+  "description": "画境生图：自由创作工作台、捏脸与生成画廊",
   "main": "desktop/main.mjs",
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix web install",
@@ -15,6 +15,8 @@
     "build:face-vectors": "node scripts/build-face-shape-vectors.mjs",
     "test:resolution": "npm run build:server && node scripts/test-resolution-contract.mjs",
     "test:resolution:ui": "npm run build && npm run build:server && node scripts/test-resolution-ui.mjs",
+    "test:studio:ui": "npm run build && npm run build:server && node scripts/test-studio-ui.mjs",
+    "test:concurrency:ui": "npm run build && npm run build:server && node scripts/test-concurrency-ui.mjs",
     "test:revise:ui": "npm run build && npm run build:server && node scripts/test-revise-animation.mjs",
     "test:image-title": "npm run build:server && node scripts/test-image-title.mjs",
     "test:port": "node --test scripts/test-port-fallback.mjs",

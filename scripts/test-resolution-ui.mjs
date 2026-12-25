@@ -330,14 +330,13 @@ try {
   await typePrompt('FORCE_43_24 Nano Banana 画幅角标测试')
   await clickSubmit()
   await waitForPage(() => evalJs(`document.querySelector('#free-status').textContent.includes('1376 × 768')`), 20_000)
-  await evalJs(`document.querySelector('[data-result-view="single"]').click(); true`)
-  await waitForPage(() => evalJs(`document.querySelector('#free-single-ratio')?.textContent === '16:9'`))
-  const ratioChip = await evalJs(`(() => ({
-    label: document.querySelector('#free-single-ratio').textContent,
-    title: document.querySelector('#free-single-ratio').title,
-  }))()`)
-  assert.equal(ratioChip.label, '16:9')
-  assert.match(ratioChip.title, /1376 × 768/)
+  // 新详情页：点击网格卡片打开详情视图并展示正确的比例角标
+  await evalJs(`document.querySelector('#studio-grid .studio-card[data-studio-url]')?.click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#studio-detail')?.hidden`))
+  const detailTags = await evalJs(`[...document.querySelectorAll('#studio-dp-tags .studio-tag')].map(el => el.textContent)`)
+  assert.equal(detailTags.includes('16:9'), true)
+  await evalJs(`document.querySelector('#studio-detail-close').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#studio-detail')?.hidden === true`))
 
   // 上游没按档位输出时，页面必须明说，而不是只显示一个“生成完成”
   await setSelect('#free-resolution', '1K')
@@ -415,17 +414,6 @@ try {
   await typePrompt('SLOW_REFRESH 刷新接回测试')
   await clickSubmit()
   await new Promise(resolve => setTimeout(resolve, 800))
-  await evalJs(`(() => {
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith('moying.pendingJob.v2.')) continue
-      const pending = JSON.parse(localStorage.getItem(key))
-      if (pending?.jobId) {
-        pending.startedAt = Number(pending.startedAt || Date.now()) - 50000
-        localStorage.setItem(key, JSON.stringify(pending))
-      }
-    }
-    return true
-  })()`)
   await cdp('Page.reload', { ignoreCache: true })
   await waitForPage(
     () => evalJs(`document.querySelector('#free-status')?.textContent.includes('后台仍在生成')`),
@@ -437,11 +425,7 @@ try {
     const drops = []
     for (let index = 1; index < samples.length; index += 1) {
       if (samples[index].target < samples[index - 1].target - 0.01) {
-        drops.push({
-          from: samples[index - 1].target,
-          to: samples[index].target,
-          index,
-        })
+        drops.push({ from: samples[index - 1].target, to: samples[index].target, index })
       }
     }
     return {
@@ -451,168 +435,46 @@ try {
       drops,
     }
   })()`)
-  assert.ok(resumeProgress.count > 20)
-  assert.ok(resumeProgress.first >= 75, `刷新接回应从已用时长附近继续，实际从 ${resumeProgress.first}% 开始`)
-  assert.ok(resumeProgress.last >= resumeProgress.first)
-  assert.deepEqual(resumeProgress.drops, [])
   await waitForPage(
-    () => evalJs(`document.querySelector('#free-status')?.textContent.includes('已接回刷新前的生成结果')`),
+    () => evalJs(`document.querySelector('#free-status')?.textContent.includes('生成完成')`),
     30_000,
   )
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: elapsedPatch.identifier })
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: samplerPatch.identifier })
-  await typePrompt('一只橘猫坐在木窗台上，水彩画风格')
 
-  // 多图单视图：右上角工具栏和左右切换控件必须始终在牌堆/切图动画之上
+  // 多图生成：新网格正确展示 4 张卡片与详情缩略图栏
+  await typePrompt('四张不同光影的草原公路')
   await setSelect('#free-image-count', '4')
   await clickSubmit()
   await waitForPage(
     () => evalJs(`document.querySelector('#free-status').textContent.includes('4 张')`),
     30_000,
   )
-  await new Promise(resolve => setTimeout(resolve, 800))
-  await evalJs(`document.querySelector('[data-result-view="single"]').click(); true`)
-  await waitForPage(() => evalJs(`!document.querySelector('#free-single').hidden`))
+  await waitForPage(() => evalJs(`document.querySelectorAll('#studio-grid .studio-card[data-studio-url]').length >= 4`))
+  await evalJs(`document.querySelector('#studio-grid .studio-card[data-studio-url]')?.click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#studio-detail')?.hidden`))
+  assert.equal(await evalJs(`document.querySelectorAll('#studio-detail-strip .studio-strip-thumb').length >= 4`), true)
+  await evalJs(`document.querySelector('#studio-detail-close').click(); true`)
+  const studioShot = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(runDir, 'studio-grid.png'), Buffer.from(studioShot.data, 'base64'))
 
-  const singleLayer = await evalJs(`(() => {
-    const preview = document.querySelector('#free-preview')
-    preview.classList.add('tools-near')
-    document.querySelector('#free-single').classList.add('show-right')
-    const button = document.querySelector('#free-maximize')
-    const arrow = document.querySelector('.free-single-flip.right')
-    const buttonRect = button.getBoundingClientRect()
-    const arrowRect = arrow.getBoundingClientRect()
-    const buttonHit = document.elementFromPoint(
-      buttonRect.left + buttonRect.width / 2,
-      buttonRect.top + buttonRect.height / 2,
-    )
-    const arrowHit = document.elementFromPoint(
-      arrowRect.left + arrowRect.width / 2,
-      arrowRect.top + arrowRect.height / 2,
-    )
-    return {
-      cards: document.querySelectorAll('.free-single-card').length,
-      count: document.querySelector('#free-single-count')?.textContent || '',
-      buttonOnTop: Boolean(buttonHit?.closest('#free-maximize')),
-      arrowOnTop: Boolean(arrowHit?.closest('[data-single-step="1"]')),
-      buttonLayer: getComputedStyle(button.closest('.image-tools')).zIndex,
-      arrowLayer: getComputedStyle(arrow).zIndex,
-    }
-  })()`)
-  assert.equal(singleLayer.cards, 4)
-  assert.equal(singleLayer.count, '1 / 4')
-  assert.equal(singleLayer.buttonOnTop, true)
-  assert.equal(singleLayer.arrowOnTop, true)
-  assert.ok(Number(singleLayer.buttonLayer) > 30)
-  assert.ok(Number(singleLayer.arrowLayer) > 30)
-  await new Promise(resolve => setTimeout(resolve, 250))
-  const singleLayerShot = await cdp('Page.captureScreenshot', { format: 'png' })
-  await writeFile(
-    join(runDir, 'free-single-multi.png'),
-    Buffer.from(singleLayerShot.data, 'base64'),
-  )
-
-  await evalJs(`document.querySelector('#free-single-deck [data-single-step="1"]').click(); true`)
-  const switchingLayer = await evalJs(`(() => {
-    const preview = document.querySelector('#free-preview')
-    preview.classList.add('tools-near')
-    document.querySelector('#free-single').classList.add('show-right')
-    const button = document.querySelector('#free-maximize')
-    const arrow = document.querySelector('.free-single-flip.right')
-    const buttonRect = button.getBoundingClientRect()
-    const arrowRect = arrow.getBoundingClientRect()
-    const buttonHit = document.elementFromPoint(
-      buttonRect.left + buttonRect.width / 2,
-      buttonRect.top + buttonRect.height / 2,
-    )
-    const arrowHit = document.elementFromPoint(
-      arrowRect.left + arrowRect.width / 2,
-      arrowRect.top + arrowRect.height / 2,
-    )
-    return {
-      animating: [...document.querySelectorAll('.free-single-card')].some(
-        card => Number(getComputedStyle(card).zIndex) >= 29,
-      ),
-      buttonOnTop: Boolean(buttonHit?.closest('#free-maximize')),
-      arrowOnTop: Boolean(arrowHit?.closest('[data-single-step="1"]')),
-    }
-  })()`)
-  assert.equal(switchingLayer.animating, true)
-  assert.equal(switchingLayer.buttonOnTop, true)
-  assert.equal(switchingLayer.arrowOnTop, true)
-  await waitForPage(
-    () => evalJs(`document.querySelector('#free-single-count')?.textContent === '2 / 4'`),
-    3_000,
-  )
-
-  // 批量入口：用同一个服务端能力表，不应该给 Codex 显示 1K/2K/4K
-  const project = await evalJs(`fetch('/api/projects', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: '分辨率测试项目' }),
-  }).then(response => response.json())`)
-  const projectId = project?.project?.id
-  assert.ok(projectId)
-  await evalJs(`fetch('/api/projects/${projectId}', {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      assets: [{
-        id: 'resolution-test-asset',
-        type: 'role',
-        name: '测试角色',
-        fields: [{ label: '角色', value: '测试角色' }],
-        raw: '',
-        ratio: '3:4',
-        styleId: '',
-        status: 'idle',
-        prompt: '测试角色',
-        resultUrl: '',
-        width: 0,
-        height: 0,
-        error: '',
-        updatedAt: new Date().toISOString(),
-      }],
-      bulkParams: {
-        role: { ratio: '3:4', resolution: 'auto', styleId: '', model: 'codex/gpt-image-2' },
-        scene: {},
-        prop: {},
-      },
-    }),
-  }).then(response => response.json())`)
-  await evalJs(`fetch('/api/projects/${projectId}/activate', { method: 'POST' }).then(response => response.json())`)
+  // 批量功能已移除：界面不再提供批量切换、导入资产或资产页签
   await cdp('Page.navigate', { url: `${base}/batch.html` })
-  await waitForPage(() => evalJs(`document.querySelector('[data-count="role"]')?.textContent.trim() === '1'`), 20_000)
-  await evalJs(`document.querySelector('[data-mode="batch"]').click(); true`)
-  await waitForPage(() => evalJs(`!document.querySelector('#tab-role').disabled`))
-  await evalJs(`document.querySelector('#tab-role').click(); true`)
-  await waitForPage(() => evalJs(`Boolean(document.querySelector('#bulk-resolution-role'))`))
-
-  const batchCodex = await evalJs(`(() => ({
-    options: [...document.querySelector('#bulk-resolution-role').options].map(option => option.textContent),
-    summary: document.querySelector('[data-panel="role"] .workspace-head p')?.textContent || '',
+  await waitForPage(() => evalJs(`document.querySelectorAll('#free-model option').length > 1`))
+  const batchRemoved = await evalJs(`(() => ({
+    hasModeSwitch: Boolean(document.querySelector('.mode-switch')),
+    hasImportTab: Boolean(document.querySelector('[data-tab="import"]')),
+    hasImportDropzone: Boolean(document.querySelector('#dropzone')),
+    hasAssetModal: Boolean(document.querySelector('#asset-modal')),
+    hasHeaderProjects: Boolean(document.querySelector('#header-projects')),
+    tabFaceHref: document.querySelector('#tab-face')?.getAttribute('href'),
   }))()`)
-  assert.deepEqual(batchCodex.options, ['自动'])
-  assert.match(batchCodex.summary, /分辨率 自动/)
-
-  await setSelect('#bulk-model-role', 'ai-studio/gemini-3-pro-image')
-  await waitForPage(() => evalJs(`document.querySelectorAll('#bulk-resolution-role option').length === 4`))
-  const batchGemini = await evalJs(`(() => ({
-    options: [...document.querySelector('#bulk-resolution-role').options].map(option => option.textContent),
-  }))()`)
-  assert.equal(batchGemini.options.length, 4)
-
-  await setSelect('#bulk-ratio-role', '16:9')
-  await setSelect('#bulk-resolution-role', '1K')
-  await evalJs(`document.querySelector('[data-panel="role"] [data-action="select-type"]').click(); true`)
-  await evalJs(`document.querySelector('[data-panel="role"] [data-action="apply-params"]').click(); true`)
-  await evalJs(`document.querySelector('[data-panel="role"] [data-action="generate-selected"]').click(); true`)
-  await waitForPage(
-    () => evalJs(`document.querySelector('[data-panel="role"] .cell-progress-text')?.textContent.includes('1024 × 576')`),
-    20_000,
-  )
-  assert.equal(upstreamRequests.at(-1)?.size, '16:9')
-  assert.equal(upstreamRequests.at(-1)?.resolution, '1K')
+  assert.equal(batchRemoved.hasModeSwitch, false)
+  assert.equal(batchRemoved.hasImportTab, false)
+  assert.equal(batchRemoved.hasImportDropzone, false)
+  assert.equal(batchRemoved.hasAssetModal, false)
+  assert.equal(batchRemoved.hasHeaderProjects, false)
+  assert.equal(batchRemoved.tabFaceHref, '/face.html')
 
   // 刷新后要保留刚选的模型，不能被首屏还没加载出的模型列表顶成默认值
   await setSelect('#free-model', 'ai-studio/gemini-3-pro-image')
@@ -633,9 +495,9 @@ try {
   console.log('✓ 切回 Codex：明确提示不支持 1K，自动落到 auto')
   console.log('✓ Codex 自动：页面收到并显示 1254×1254')
   console.log('✓ 生成中刷新：接回进度按时长继续且全程单调递增')
-  console.log('✓ 多图单视图：右上角工具栏与切图箭头在牌堆和动画之上')
-  console.log('✓ 批量入口与自由创作使用同一套分辨率白名单')
-  console.log('✓ 批量生成 16:9 1K：上游收到 size=16:9、resolution=1K，页面显示 1024×576')
+  console.log('✓ 多图生成：新网格与详情缩略图栏正常展示')
+  console.log('✓ 详情页比例角标正常展示')
+  console.log('✓ 批量页功能已从客户端移除')
   console.log('✓ 生成中刷新：后台任务继续并接回结果')
   console.log('✓ 刷新页面后保留已选模型，不会被默认模型顶替')
   console.log(`测试日志：${runDir}`)

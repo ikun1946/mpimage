@@ -52,6 +52,7 @@ import {
 import { groupAssets, groupedAssetInfo } from '../lib/asset-groups.js'
 import { API_BASE } from '../lib/config.js'
 import { setupHistoryPanel } from '../lib/history-panel.js'
+import { mountStudioView } from '../lib/studio-view.js'
 import { buildStyleExport, parseStyleFile, planStyleImport } from '../lib/style-transfer.js'
 import { requireLogin } from '../lib/guard.js'
 import { setupAvatarMenu } from '../lib/avatar-menu.js'
@@ -60,7 +61,7 @@ import { markAiBusyStill, startAiBusy } from '../lib/ai-busy.js'
 import { mountGenerationAnimation, pickGenerationVariant } from '../lib/generation-anim.js'
 import { activateOverlay } from '../lib/overlay.js'
 import { shortPromptTitle } from '../lib/image-title.js'
-import { ratioOptions } from '../lib/ratio.js'
+import { ratioList, ratioOptions } from '../lib/ratio.js'
 import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     /* ===== 状态与存储 ===== */
@@ -143,7 +144,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       assets: [],
       styles: { role: [], scene: [], prop: [] },
       defaultStyle: { role: '', scene: '', prop: '' },
-      activeTab: 'import',
+      activeTab: 'free',
       // 每个模式上次停留的页签，切回模式时回到原地
       lastTabByMode: { batch: 'import', create: 'free' },
       selected: new Set(),
@@ -171,7 +172,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       freeImageUrl: '',
       freeImageExtension: 'png',
       // 自由创作的画面比例、分辨率、生图模型与提示词草稿，刷新后保持
-      freeRatio: '1:1',
+      freeRatio: '16:9',
       freeResolution: 'auto',
       freeBackground: 'opaque',
       freeLayout: 'stack',
@@ -383,8 +384,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         }
         const saved = JSON.parse(raw)
         if (!saved || !Array.isArray(saved.assets)) {
-          initializeStyles()
-          return
+          if (!saved || typeof saved !== 'object') { initializeStyles(); return }
+          saved.assets = []
         }
 
         state.fileName = saved.fileName || ''
@@ -464,13 +465,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         // 自由创作/风格设定不依赖资产，刷新后停留在用户离开的页签；
         // 资产类页签在无资产时回落到导入页
         // 旧快照里的 face 是已下线的嵌入页，统一回落到自由创作
-        const restoredTab = saved.activeTab === 'face' ? 'free' : saved.activeTab
-        if (['free', 'style'].includes(restoredTab)) {
-          state.activeTab = restoredTab
-        } else {
-          state.activeTab = state.assets.length ? (restoredTab && restoredTab !== 'import' ? restoredTab : 'role') : 'import'
-        }
-        if (!dom.panels[state.activeTab]) state.activeTab = 'import'
+        state.activeTab = 'free'
+        state.freeResultView = 'collage'
       } catch (error) {
         console.warn('无法恢复上次导入的数据', error)
         if (currentUserId) localStorage.removeItem(storageKey())
@@ -767,11 +763,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       state.defaultStyle = normalizeDefaultStyles(project.defaultStyle, state.styles)
       state.bulkParams = normalizeBulkParams(project.bulkParams)
       // 自由创作/风格设定不依赖资产，载入项目时保留用户所在页签
-      if (!['free', 'style'].includes(state.activeTab)) {
-        state.activeTab = state.assets.length
-          ? (state.activeTab && state.activeTab !== 'import' ? state.activeTab : 'role')
-          : 'import'
-      }
+      state.activeTab = 'free'
       // 这里只换数据，不碰分页/搜索/勾选/分组收起：
       // 刷新时也会走这条路径，重置它们就等于「一刷新就跳回第 1 页」。
       // 真正切换项目时由 resetViewState() 清空。
@@ -807,9 +799,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           state.importedAt = ''
           state.assets = []
           // 无项目时尊重本地记住的页签：自由创作/风格设定不需要资产
-          if (!['free', 'style'].includes(state.activeTab)) {
-            state.activeTab = 'import'
-          }
+          state.activeTab = 'free'
           state.activeProjectId = ''
         }
         renderAll()
@@ -1551,7 +1541,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function applyMode() {
-      const mode = currentMode()
+      state.activeTab = 'free'
+      const mode = 'create'
       state.lastTabByMode[mode] = state.activeTab
       document.body.dataset.mode = mode
       document.querySelectorAll('[data-mode]').forEach(button => {
@@ -1659,7 +1650,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function switchMode(mode) {
-      if (!mode || currentMode() === mode) return
+      if (mode !== 'create') return
+      if (currentMode() === mode) return
       const remembered = state.lastTabByMode[mode] || (mode === 'create' ? 'free' : 'import')
       switchTab(remembered)
       // 记住的页签当前不可用（例如资产页已清空）时退回该模式的首屏
@@ -1688,6 +1680,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function renderDatasetBar() {
+      if (!dom.datasetBar) return
       dom.datasetBar.hidden = !state.assets.length
       if (!state.assets.length) return
       const activeProject = state.projects.find(item => item.id === state.activeProjectId)
@@ -1698,19 +1691,12 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function renderActivePanel() {
-      Object.entries(dom.panels).forEach(([name, panel]) => {
-        panel.hidden = name !== state.activeTab
-      })
-
-      if (state.activeTab === 'role' || state.activeTab === 'scene' || state.activeTab === 'prop') {
-        renderAssetPage(state.activeTab)
-      } else if (state.activeTab === 'style') {
-        renderStylePage()
-      }
+      state.activeTab = 'free'
+      if (dom.panels.free) dom.panels.free.hidden = false
     }
 
     function switchTab(tab) {
-      if (!['import', 'free', 'style'].includes(tab) && countType(tab) === 0) return
+      if (tab !== 'free') tab = 'free'
       state.activeTab = tab
       persistSoon()
       renderTabs()
@@ -3317,6 +3303,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function renderQueuePanel() {
+      if (!dom.queuePanel) return
       const visible = state.processing || state.queue.length > 0 || state.queueDone > 0
       dom.queuePanel.hidden = !visible
       if (!visible) return
@@ -3457,6 +3444,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     function renderAssetModalState() {
+      if (!dom.modal) return
       if (!dom.modal.classList.contains('visible')) return
       const asset = findAsset(state.modalId)
       if (!asset) return
@@ -4753,6 +4741,18 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     /** 真正的上传流程：失败时记下原因，优化据此拒绝发起 */
     async function runFreeReferenceUpload(file) {
+      return runFreeReferenceUploadDirect(file)
+    }
+
+    async function runFreeReferenceUploadDirect(file) {
+      if (!file || !/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+        showToast('参考图仅支持 PNG / JPEG / WebP', true)
+        return false
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        showToast('单张参考图不能超过 8 MB', true)
+        return false
+      }
       state.freeRefUploading = true
       renderFreeReferences()
       try {
@@ -4777,7 +4777,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       }
     }
 
-    function removeFreeReference(index) {
+    function removeFreeReference(index, { silent = false } = {}) {
       if (state.freeBusy) return
       if (!Number.isInteger(index) || !state.freeReferences[index]) return
       // 用户已经改了参考图集合，上一次上传失败不再挡后续优化
@@ -4787,6 +4787,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       persistSoon()
       renderFreeReferences()
       // 删除按钮现在一直摆在图上，误删的概率变高，给一个撤销的退路
+      if (silent) return
       showToast('参考图已移除', false, {
         label: '撤销',
         onClick: () => {
@@ -5065,6 +5066,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           height: item.height,
           ratio: item.ratio || ratioValue,
           batchId,
+          prompt: item.prompt || promptText,
+          promptRaw: promptText,
+          model: item.model || dom.freeModel?.value || '',
           // 同一批稍微错开时间，结果墙的「最新在前」顺序才稳定
           createdAt: Date.now() + index,
         })
@@ -5106,136 +5110,232 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       }
     }
 
+    /* ===== 并发自由创作任务池 ===== */
+    let freeSlots = []
+    let freeJobsSeq = 0
+
     async function generateFreeImage(event) {
       event.preventDefault()
-      const references = state.freeReferences
+      const references = state.freeReferences.map(r => ({ ...r }))
       const typed = dom.freePrompt.value.trim()
-      // 只给参考图也能生成：补一句默认描述（服务端仍然要求非空提示词）
       const typedPrompt = typed || (references.length ? '以参考图为基础生成画面，保持参考图的主体与构图' : '')
       if (!typedPrompt) {
         dom.freePrompt.focus()
         dom.freeStatus.textContent = '请先写下画面描述，或粘贴一张参考图'
         return
       }
-      // 选中的风格作为最高优先级指令接到画面描述前面
       const prompt = composeFreePrompt(typedPrompt, selectedFreeStyle())
       const promptLimit = Number(serverConfig?.maxPromptLength) || 12000
       if (prompt.length > promptLimit) {
         dom.freeStatus.textContent = `画面描述加风格描述超过 ${promptLimit} 字，请精简后再生成`
         return
       }
-      if (state.processing) {
-        showToast('批量任务运行中，完成后再进行自由创作', true)
-        return
-      }
-      if (state.freeBusy) return
-
-      // 一次生成几张：以控件为准，读不到就按 1 张
       const imageCount = (() => {
         const value = Number(dom.freeImageCount?.value ?? state.freeImageCount)
         return Number.isFinite(value) ? Math.min(4, Math.max(1, Math.floor(value))) : 1
       })()
+      const ratioValue = dom.freeRatio.value || state.freeRatio || '16:9'
+      const resolutionValue = normalizeResolution(dom.freeResolution?.value || state.freeResolution)
+      const modelValue = dom.freeModel?.value || ''
+      const backgroundValue = backgroundSupported(modelValue) ? normalizeBackground(dom.freeBackground?.value || state.freeBackground) : undefined
+      const batchId = (crypto.randomUUID && crypto.randomUUID()) || `batch-${Date.now()}-${++freeJobsSeq}`
+      const batchSeq = Date.now() + freeJobsSeq * 0.001
+      for (let i = 0; i < imageCount; i++) {
+        const jobId = (crypto.randomUUID && crypto.randomUUID()) || `${batchId}-${i}`
+        const slot = {
+          key: jobId, jobId, batchId, batchSeq, index: i,
+          status: 'generating', progress: 5, stageLabel: '正在理解画面',
+          ratio: ratioValue, typedPrompt, prompt, model: modelValue, resolution: resolutionValue, startedAt: Date.now(),
+        }
+        freeSlots.push(slot)
+      }
+      sortStudioSlots()
+      rememberStudioSlots()
+      dom.freeSubmit.classList.add('is-concurrent')
+      renderTopConcurrencyStatus()
+      studioView?.renderGrid()
+      for (const slot of freeSlots.filter(s => s.batchId === batchId)) {
+        launchSingleStudioJob(slot, { prompt, typedPrompt, ratioValue, resolutionValue, modelValue, backgroundValue, references })
+      }
+    }
 
-      state.freeBusy = true
-      dom.freePrompt.disabled = true
-      setFreeSubmitBusy(true)
-      dom.freeStatus.textContent = imageCount > 1 ? `Magpie 正在绘制 ${imageCount} 张` : 'Magpie 正在绘制'
-      renderFreeReferences()
-      startFreeProgress()
+    function sortStudioSlots() {
+      freeSlots.sort((a, b) => {
+        if (a.batchSeq !== b.batchSeq) return b.batchSeq - a.batchSeq
+        return a.index - b.index
+      })
+    }
 
-      const jobId = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now())
-      rememberPendingJob(jobId)
-      const stopWatchingProgress = watchFreeJobProgress(jobId, imageCount)
-
+    async function launchSingleStudioJob(slot, params) {
+      const { prompt, typedPrompt, ratioValue, resolutionValue, modelValue, backgroundValue, references } = params
+      const startedAt = Date.now()
+      const progressTimer = window.setInterval(() => {
+        if (slot.status !== 'generating') { window.clearInterval(progressTimer); return }
+        slot.progress = estimatedSlotProgress(Date.now() - startedAt)
+        const labels = [[0, '正在理解画面'], [18, '正在搭建构图'], [42, '正在细化光影'], [68, '正在完成渲染'], [88, '正在接收图像']]
+        for (const [th, text] of labels) if (slot.progress >= th) slot.stageLabel = text
+        studioView?.updateGeneratingProgress?.()
+        renderTopConcurrencyStatus()
+      }, 700)
+      slot._timer = progressTimer
       try {
         const result = await generateImage({
-          prompt,
-          // 起名只看用户写的画面描述；风格前缀是给生图模型的指令，不该混进标题
-          titlePrompt: typedPrompt,
-          ratio: dom.freeRatio.value,
-          resolution: normalizeResolution(dom.freeResolution?.value || state.freeResolution),
-          background: backgroundSupported(dom.freeModel?.value || state.freeModel)
-            ? normalizeBackground(dom.freeBackground?.value || state.freeBackground)
-            : undefined,
-          model: dom.freeModel?.value || undefined,
-          category: '自由创作',
-          name: `自由创作-${timestamp()}`,
-          source: 'free',
-          jobId,
-          count: imageCount,
-          referencePaths: references.length ? references.map(ref => ref.path) : undefined,
+          prompt, titlePrompt: typedPrompt, ratio: ratioValue, resolution: resolutionValue,
+          background: backgroundValue, model: modelValue || undefined,
+          category: '自由创作', name: `自由创作-${timestamp()}-${slot.index + 1}`, source: 'free',
+          jobId: slot.jobId, count: 1,
+          referencePaths: references?.length ? references.map(r => r.path) : undefined,
         })
-        const images =
-          Array.isArray(result?.images) && result.images.length
-            ? result.images
-            : result?.imageUrl
-              ? [result]
-              : []
-        if (!images.length) throw new Error('接口没有返回图片地址')
-        clearPendingJob()
-
-        completeFreeProgress()
-        dom.freeProgressLabel.textContent = '图像已生成'
-        finishFreeCanvasAnimation()
-        await sleep(320)
-        const applied = applyFreeGenerationImages(
-          images,
-          typedPrompt,
-          dom.freeRatio.value,
-          result.jobId || jobId,
-        )
-        const first = images[0]
-        const failed = Math.max(0, imageCount - applied)
-        const resolutionWarning = first.resolutionWarning || ''
-        const resolutionSuffix = resolutionWarning ? ' · 分辨率未按请求生效' : ''
-        dom.freeStatus.textContent = failed
-          ? `生成完成 ${applied}/${imageCount} 张 · ${first.width} × ${first.height}${resolutionSuffix}`
-          : applied > 1
-            ? `生成完成 · ${applied} 张 · ${first.width} × ${first.height}${resolutionSuffix}`
-            : `生成完成 · ${first.width} × ${first.height}${resolutionSuffix}`
-        if (resolutionWarning) showToast(resolutionWarning, true)
+        const img = Array.isArray(result?.images) && result.images.length ? result.images[0] : (result?.imageUrl ? result : null)
+        if (!img?.imageUrl) throw new Error('接口没有返回图片地址')
+        finishStudioSlotSuccess(slot, img, { typedPrompt, prompt, ratioValue, modelValue, resolutionValue })
       } catch (error) {
-        // 刷新/跳转会把在途请求中断，但服务端任务仍在跑：保留标记，下次载入接回。
-        // 只有服务端明确失败的响应才清掉，避免「一刷新就丢任务」。
-        const interrupted =
-          pageUnloading ||
-          error?.name === 'AbortError' ||
-          /aborted|Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || ''))
-        // 客户端这条连接报错，不代表服务端任务失败：长请求经路由器/代理时，
-        // 可能在图已经生成后被掐断。先问一次任务状态，避免「图已经好了，界面却报错」。
-        let job = null
-        try {
-          job = await fetchGenerationJob(jobId)
-        } catch {}
-        if (job?.status === 'done' && (job.results?.length || job.result)) {
-          pollPendingJob(jobId, 0)
+        let jobState = null
+        if (pageUnloading || /aborted|Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || ''))) {
+          try { jobState = await fetchGenerationJob(slot.jobId) } catch {}
+        }
+        if (jobState?.status === 'running' || jobState?.status === 'done') {
+          window.clearInterval(progressTimer)
+          pollSingleStudioJob(slot, { prompt, typedPrompt, ratioValue, modelValue, resolutionValue })
           return
         }
-        if (job?.status === 'running') {
-          dom.freeProgressLabel.textContent = '正在后台生成'
-          dom.freeStatus.textContent = '连接中断，正在接回生成进度…'
-          window.setTimeout(() => resumePendingJobIfAny(jobId), 1200)
-          return
-        }
-        if (!interrupted) clearPendingJob()
-        stopFreeProgress()
-        stopFreeCanvasAnimation()
-        dom.freeProgressLabel.textContent = interrupted ? '正在后台生成' : '生成中断'
-        if (interrupted && !pageUnloading) {
-          // 网络抖动但页面还在：留个提示，稍后自动接回服务端任务
-          dom.freeStatus.textContent = '连接中断，正在尝试接回生成进度…'
-          window.setTimeout(() => resumePendingJobIfAny(jobId), 1500)
-        } else if (!interrupted) {
-          dom.freeStatus.textContent = friendlyGenerationError(error.message)
-        }
-      } finally {
-        stopWatchingProgress()
-        state.freeBusy = false
-        dom.freePrompt.disabled = false
-        setFreeSubmitBusy(false)
-        renderFreeReferences()
-        renderFreeCollage()
+        window.clearInterval(progressTimer)
+        slot.status = 'error'
+        slot.error = friendlyGenerationError(error.message)
+        rememberStudioSlots()
+        renderTopConcurrencyStatus()
+        studioView?.renderGrid()
+        setTimeout(() => {
+          freeSlots = freeSlots.filter(s => s.key !== slot.key)
+          rememberStudioSlots()
+          studioView?.renderGrid()
+        }, 6000)
       }
+    }
+
+    function finishStudioSlotSuccess(slot, img, ctx) {
+      if (slot._timer) window.clearInterval(slot._timer)
+      const item = {
+        url: img.imageUrl, imageId: img.imageId || '',
+        name: img.name || freeCollageShortTitle(ctx.typedPrompt),
+        width: Number(img.width) || 0, height: Number(img.height) || 0,
+        ratio: img.ratio || ctx.ratioValue, batchId: slot.batchId,
+        prompt: img.prompt || ctx.prompt || ctx.typedPrompt, promptRaw: ctx.typedPrompt,
+        model: img.model || ctx.modelValue, createdAt: Date.now() + slot.index, resolution: ctx.resolutionValue,
+      }
+      slot.status = 'done'
+      slot.item = item
+      freeCollageItems = [item, ...freeCollageItems.filter(e => e.url !== item.url)]
+      state.freeImageUrl = item.url
+      historyPanel.invalidate()
+      persistSoon()
+      // 同批其它图全部画完后，本批槽位一次性退场（图片已按顺序归入作品列表头部）
+      const siblingsStillRunning = freeSlots.some(s => s.batchId === slot.batchId && s.status === 'generating')
+      if (!siblingsStillRunning) {
+        const batchFinished = freeSlots
+          .filter(s => s.batchId === slot.batchId && s.status === 'done' && s.item)
+          .sort((a, b) => a.index - b.index)
+          .map(s => s.item)
+        freeSlots = freeSlots.filter(s => s.batchId !== slot.batchId)
+        freeCollageItems = [...batchFinished, ...freeCollageItems.filter(e => !batchFinished.some(b => b.url === e.url))]
+      }
+      rememberStudioSlots()
+      renderTopConcurrencyStatus()
+      studioView?.renderGrid()
+      const anyRunningLeft = freeSlots.some(s => s.status === 'generating')
+      const resolutionWarning = img.resolutionWarning || ''
+      if (resolutionWarning) showToast(resolutionWarning, true)
+      if (!anyRunningLeft) {
+        const batchCount = slot.batchId ? (freeCollageItems.filter(i => i.batchId === slot.batchId).length || 1) : 1
+        dom.freeStatus.textContent = batchCount > 1
+          ? `生成完成 · ${batchCount} 张 · ${item.width} × ${item.height}${resolutionWarning ? ' · 分辨率未按请求生效' : ''}`
+          : `生成完成 · ${item.width} × ${item.height}${resolutionWarning ? ' · 分辨率未按请求生效' : ''}`
+      }
+    }
+
+    async function pollSingleStudioJob(slot, ctx) {
+      try {
+        for (let attempt = 0; attempt < 120; attempt++) {
+          await new Promise(r => setTimeout(r, 1800))
+          const data = await fetch(`/api/images/jobs/${encodeURIComponent(slot.jobId)}`, { credentials: 'include' }).then(r => r.json()).catch(() => null)
+          if (!data || data.status === 'running') continue
+          if (data.status === 'done') {
+            const img = data.results?.[0] || data.result
+            if (img?.imageUrl) finishStudioSlotSuccess(slot, img, ctx)
+            return
+          }
+          throw new Error(data.error?.message || '生成失败')
+        }
+        throw new Error('后台任务查询超时')
+      } catch (error) {
+        if (slot._timer) window.clearInterval(slot._timer)
+        slot.status = 'error'
+        slot.error = friendlyGenerationError(error?.message)
+        rememberStudioSlots()
+        renderTopConcurrencyStatus()
+        studioView?.renderGrid()
+      }
+    }
+
+    function renderTopConcurrencyStatus() {
+      const runningSlots = freeSlots.filter(s => s.status === 'generating')
+      if (runningSlots.length || resumingJobId) {
+        dom.freeStatus.textContent = `正在并发生成：${runningSlots.length} 张后台仍在生成（可继续输入生成下一批）`
+        dom.freeProgress?.classList.add('visible')
+        dom.freeProgressLabel.textContent = `${runningSlots.length} 张并行绘制中`
+        dom.freeProgressBar.style.width = `${Math.round(runningSlots.reduce((s, j) => s + (j.progress || 5), 0) / (runningSlots.length || 1))}%`
+      } else {
+        dom.freeProgress?.classList.remove('visible')
+        state.freeBusy = false
+        const doneCount = freeSlots.filter(s => s.status === 'done' || s.status === 'generating').length
+        void doneCount
+      }
+    }
+
+    function estimatedSlotProgress(elapsedMs) {
+      const sec = Math.max(0, Number(elapsedMs) || 0) / 1000
+      return Math.min(94, 6 + 88 * (1 - Math.exp(-sec / 26)))
+    }
+
+    function studioSlotsStorageKey() {
+      return currentUserId ? `moying.studioJobs.v1.${currentUserId}` : ''
+    }
+    function rememberStudioSlots() {
+      const key = studioSlotsStorageKey()
+      if (!key) return
+      try {
+        const running = freeSlots.filter(s => s.status === 'generating').map(s => ({
+          jobId: s.jobId, batchId: s.batchId, batchSeq: s.batchSeq, index: s.index,
+          ratio: s.ratio, typedPrompt: s.typedPrompt || '', prompt: s.prompt || '', model: s.model || '',
+          resolution: s.resolution || 'auto', startedAt: s.startedAt || Date.now(),
+        }))
+        if (running.length) localStorage.setItem(key, JSON.stringify(running))
+        else localStorage.removeItem(key)
+      } catch {}
+    }
+    function resumeStudioJobsOnBoot() {
+      const key = studioSlotsStorageKey()
+      if (!key) return
+      let list = []
+      try { list = JSON.parse(localStorage.getItem(key) || '[]') } catch {}
+      if (!Array.isArray(list) || !list.length) return
+      for (const saved of list) {
+        if (!saved?.jobId || Date.now() - (saved.startedAt || 0) > 10 * 60 * 1000) continue
+        if (freeSlots.some(s => s.jobId === saved.jobId)) continue
+        const slot = {
+          key: saved.jobId, jobId: saved.jobId, batchId: saved.batchId || saved.jobId,
+          batchSeq: Number(saved.batchSeq) || saved.startedAt || Date.now(), index: saved.index || 0,
+          status: 'generating', progress: estimatedSlotProgress(Date.now() - (saved.startedAt || Date.now())),
+          stageLabel: '后台仍在生成', ratio: saved.ratio || '16:9',
+          typedPrompt: saved.typedPrompt || '', prompt: saved.prompt || '', model: saved.model || '', resolution: saved.resolution || 'auto',
+          startedAt: saved.startedAt || Date.now(),
+        }
+        freeSlots.push(slot)
+        pollSingleStudioJob(slot, { prompt: slot.prompt || slot.typedPrompt, typedPrompt: slot.typedPrompt, ratioValue: slot.ratio, modelValue: slot.model, resolutionValue: slot.resolution })
+      }
+      sortStudioSlots()
+      renderTopConcurrencyStatus()
+      studioView?.renderGrid()
     }
 
     /* ===== 拼图结果墙 ===== */
@@ -5266,6 +5366,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         ratio: typeof entry.ratio === 'string' ? entry.ratio : '',
         createdAt: Number(entry.createdAt) || 0,
         batchId: typeof entry.batchId === 'string' ? entry.batchId : '',
+        prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
+        model: typeof entry.model === 'string' ? entry.model : '',
       }
     }
 
@@ -5733,7 +5835,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       syncFreeToBottom()
     }
 
-    function addFreeCollageItem(item, { prepend = true } = {}) {
+    function addFreeCollageItem(item, { prepend = true, skipRender = false } = {}) {
       if (!item?.url) return
       const index = freeCollageItems.findIndex(existing => existing.url === item.url)
       const isNew = index < 0
@@ -5744,7 +5846,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       } else {
         freeCollageItems.push(item)
       }
-      renderFreeCollage()
+      if (!skipRender) renderFreeCollage()
       // 最新一张在最前，生成完成就把视图带回顶部，不用再手动往上翻
       if (isNew && prepend && state.freeResultView === 'collage' && dom.freeCollage) {
         dom.freeCollage.scrollTop = 0
@@ -5792,7 +5894,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     /** 拖进来的生成图没有参考图路径：取回文件再走既有的上传与校验链路 */
     async function attachFreeReferenceFromUrl(url) {
-      if (!url) return
+      if (!url) return false
       try {
         const response = await fetch(url, { credentials: 'include' })
         if (!response.ok) throw new Error('读取这张图失败，请重试')
@@ -5800,9 +5902,10 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         const extension = getImageExtension(url) || 'png'
         const type = blob.type || (extension === 'jpg' ? 'image/jpeg' : `image/${extension}`)
         const file = new File([blob], `参考图-${timestamp()}.${extension}`, { type })
-        await attachFreeReference(file)
+        return await runFreeReferenceUploadDirect(file)
       } catch (error) {
         showToast(error?.message || '添加参考图失败', true)
+        return false
       }
     }
 
@@ -5977,6 +6080,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       stopFreeProgress()
       freeProgressValue = 100
       setFreeProgress(100)
+      window.setTimeout(() => {
+        if (!state.freeBusy && freeProgressValue >= 100) dom.freeProgress?.classList.remove('visible')
+      }, 1200)
     }
 
     /* ===== 启动 ===== */
@@ -6126,84 +6232,13 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       // 和鼠标点击走同一个 switchTab；点击由 data-tab 分发处理
       wireRailKeys()
 
-      dom.headerImport.addEventListener('click', openFilePicker)
-      dom.headerProjects?.addEventListener('click', openProjectsDrawer)
-      dom.projectsClose?.addEventListener('click', closeProjectsDrawer)
-      dom.projectsBackdrop?.addEventListener('click', closeProjectsDrawer)
-      dom.projectsNew?.addEventListener('click', handleNewProject)
-      dom.projectsImport?.addEventListener('click', () => {
-        closeProjectsDrawer()
-        openFilePicker()
-      })
-      dom.projectsList?.addEventListener('click', handleProjectListClick)
-      dom.dropzone.addEventListener('click', openFilePicker)
-      dom.dropzone.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          openFilePicker()
-        }
-      })
-
-      dom.fileInput.addEventListener('change', async event => {
-        const file = event.target.files?.[0]
-        event.target.value = ''
-        if (file) await importFile(file)
-      })
-
-      for (const eventName of ['dragenter', 'dragover']) {
-        dom.dropzone.addEventListener(eventName, event => {
-          event.preventDefault()
-          dom.dropzone.classList.add('dragging')
-        })
-      }
-
-      for (const eventName of ['dragleave', 'drop']) {
-        dom.dropzone.addEventListener(eventName, event => {
-          event.preventDefault()
-          dom.dropzone.classList.remove('dragging')
-        })
-      }
-
-      dom.dropzone.addEventListener('drop', async event => {
-        const file = event.dataTransfer?.files?.[0]
-        if (file) await importFile(file)
-      })
-
-      dom.stopQueue.addEventListener('click', stopQueue)
-      dom.modalClose.addEventListener('click', closeAssetModal)
-      dom.modal.addEventListener('click', event => {
-        if (event.target === dom.modal) closeAssetModal()
-      })
+      // 批量导入、资产弹窗与队列已移除
       dom.lightboxClose.addEventListener('click', closeLightbox)
       dom.lightbox.addEventListener('click', event => {
         if (event.target === dom.lightbox) closeLightbox()
       })
 
-      dom.modalPrompt.addEventListener('input', () => {
-        const asset = findAsset(state.modalId)
-        if (!asset) return
-        asset.prompt = dom.modalPrompt.value
-        dom.modalPromptCount.textContent = String(asset.prompt.length)
-        persistSoon()
-      })
-
-      dom.modalResetPrompt.addEventListener('click', () => {
-        const asset = findAsset(state.modalId)
-        if (!asset) return
-        asset.prompt = buildPrompt(asset)
-        dom.modalPrompt.value = asset.prompt
-        dom.modalPromptCount.textContent = String(asset.prompt.length)
-        persistSoon()
-        showToast('已恢复根据字段自动生成的提示词')
-      })
-
-      dom.modalGenerate.addEventListener('click', () => {
-        const asset = findAsset(state.modalId)
-        if (!asset) return
-        startBatch([asset.id], `生成 ${asset.name}`)
-      })
-
-      // 改写提示词：入口在资产弹窗与自由创作两处，弹窗本身共用
+      // 自由创作改写入口走内联面板
       if (dom.modalRevisePrompt) {
         dom.modalRevisePrompt.addEventListener('click', openReviseForAsset)
       }
@@ -6233,11 +6268,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         })
       }
 
-      dom.modalResultThumb.addEventListener('click', () => {
-        const asset = findAsset(state.modalId)
-        const url = asset ? primaryImageOf(asset) : ''
-        if (url) openLightbox(url, `${asset.name} 主要图片`)
-      })
+
 
       dom.freeForm.addEventListener('submit', generateFreeImage)
 
@@ -6412,9 +6443,12 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
         wireFreeRefHover(dom.freeForm)
 
-        dom.freeRefFile.addEventListener('change', () => {
-          const file = dom.freeRefFile.files && dom.freeRefFile.files[0]
-          if (file) void attachFreeReference(file)
+        dom.freeRefFile.addEventListener('change', async () => {
+          const files = dom.freeRefFile.files ? Array.from(dom.freeRefFile.files) : []
+          // 多选时按顺序逐张上传（避开正在上传的互斥锁，保证不丢图）
+          for (const file of files) {
+            await runFreeReferenceUploadDirect(file)
+          }
         })
 
         // 输入条左侧「+」：等同于点参考图上传
@@ -6425,7 +6459,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
         // 参数下拉包成 Claude 风格圆角菜单，原生 select 仍是状态源
         if (dom.freeImageCount) dom.freeImageCount.value = String(state.freeImageCount)
-        ;[dom.freeModel, dom.freeRatio, dom.freeResolution, dom.freeBackground, dom.freeStyle, dom.freeImageCount].forEach(enhanceMenuSelect)
+        // 新胶囊视图直接驱动原生 select，不再包裹原生下拉的悬浮菜单
 
         // 窗口变宽/变窄会改变换行，输入条高度跟着重算
         window.addEventListener('pagehide', () => {
@@ -6837,6 +6871,101 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       }
     }
 
+    /* ===== 新版自由创作工作台视图挂载 ===== */
+    let studioView = null
+
+    function findFreeItemPrompt(item) {
+      if (item?.promptRaw) return item.promptRaw
+      if (item?.prompt) return item.prompt
+      return item?.name || ''
+    }
+
+    async function reviseStudioText(basePrompt, instruction, ratioValue, resultUrl) {
+      const storagePath = resultUrl ? storagePathFromUrl(resultUrl) : ''
+      const contextPaths = storagePath ? [storagePath] : []
+      const result = await revisePrompt({
+        prompt: basePrompt,
+        instruction,
+        ratio: ratioValue || dom.freeRatio?.value || '',
+        referencePaths: state.freeReferences.map(ref => ref.path),
+        contextPaths,
+      })
+      return String(result?.prompt || '').trim()
+    }
+
+    function setupStudioWorkspace() {
+      if (studioView) {
+        studioView.renderPills()
+        studioView.renderGrid()
+        studioView.renderRefStrip()
+        return
+      }
+      studioView = mountStudioView({
+        toast: showToast,
+        getRatios: () => ratioList(serverConfig?.ratios),
+        getDefaultModel: () => serverConfig?.defaultImageModel || '',
+        getModelLabel: modelId => {
+          if (!modelId) return dom.freeModel?.selectedOptions?.[0]?.textContent || ''
+          const found = serverConfig?.imageModels?.find(m => m.id === modelId)
+            || [...(dom.freeModel?.options || [])].find(o => o.value === modelId)
+          return found ? (found.label || found.textContent) : modelId
+        },
+        getFreeStyles: () => state.freeStyles,
+        openNewStyle: () => openFreeStyleModal(''),
+        openEditStyle: id => openFreeStyleModal(id),
+        getReferences: () => state.freeReferences,
+        referenceUrl: ref => freeReferenceUrl(ref),
+        removeReference: index => {
+          removeFreeReference(index, { silent: true })
+          studioView?.renderRefStrip()
+          studioView?.renderPills()
+        },
+        clearReferences: () => {
+          while (state.freeReferences.length) removeFreeReference(0, { silent: true })
+          studioView?.renderRefStrip()
+          studioView?.renderPills()
+        },
+        uploadReferenceFiles: async files => {
+          for (const file of files) await runFreeReferenceUploadDirect(file)
+          studioView?.renderRefStrip()
+          studioView?.renderPills()
+        },
+        attachLibraryReference: async (url, name) => {
+          const ok = await attachFreeReferenceFromUrl(url)
+          if (ok && name && state.freeReferences.length) {
+            state.freeReferences[state.freeReferences.length - 1].name = name
+          }
+          studioView?.renderRefStrip()
+          studioView?.renderPills()
+          return ok
+        },
+        openRevise: () => {
+          if (dom.freeRevise && !dom.freeRevise.hidden) {
+            dom.freeReviseInstruction?.focus()
+            return
+          }
+          openReviseForFree()
+        },
+        getItems: () => freeCollageItems,
+        getPromptFor: item => findFreeItemPrompt(item),
+        isBusy: () => freeJobs.length > 0,
+        getSlots: () => freeSlots,
+        applyPrompt: text => applyFreePrompt(text),
+        attachReferenceFromUrl: url => attachFreeReferenceFromUrl(url),
+        previewUrl: (url, name) => openLightbox(url, name || '自由创作'),
+        download: (url, name) => {
+          const ext = getImageExtension(url) || 'png'
+          downloadImage(url, `画境-${name || timestamp()}.${ext}`)
+        },
+        reviseText: reviseStudioText,
+        reloadHistory: async () => {
+          freeCollageLoaded = false
+          await loadFreeCollage()
+          studioView?.renderGrid()
+        },
+      })
+    }
+
     async function boot() {
       let user
       try {
@@ -6865,14 +6994,15 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       // 比例下拉先按本地选择渲染；服务端配置到达后再刷一次
       renderRatioSelects()
       renderAll()
+      setupStudioWorkspace()
       applyFreeResultView()
       // 拼图结果墙：先显示本地记住的结果图，再把本账号的自由创作记录并进来
       void loadFreeCollage()
-      // 刷新前若有正在生成的图片，自动接回进度与结果（只接本账号自己的）
+      // 刷新前若有正在生成的图片（支持多个并发任务），自动接回进度与结果
+      resumeStudioJobsOnBoot()
       resumePendingJobIfAny()
 
       // 先加载项目，再决定风格库用项目的还是全局模板的
-      loadProjects().then(() => loadSharedStyles())
 
       // 后端配置决定可选画面比例与并行上限，拉取失败时不静默掩盖
       fetchServerConfig()
@@ -6897,7 +7027,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
             if (dom.modalRevisePrompt) dom.modalRevisePrompt.hidden = false
           }
         })
-        .catch(() => {
+        .catch((err) => {
+          document.title = 'CFGERR:' + String(err?.stack || err).slice(0, 300)
           // 本会话读到过就沿用并说明；一次都没读到，开批时会被拦下并给重试
           if (sessionImageConcurrency !== null) {
             showToast('没读到服务端配置，并行上限沿用本会话上次读取的值')

@@ -269,86 +269,11 @@ try {
   await evalJs(`document.querySelector('#free-revise-cancel').click(); true`)
   await cdp('Emulation.setEmulatedMedia', { features: [] })
 
-  // 资产弹窗入口：验证另一套 ai-busy 动画也能启动、结束、关窗后收尾
-  const project = await evalJs(`fetch('/api/projects', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: '改写动画测试' }),
-  }).then(r => r.json())`)
-  const projectId = project?.project?.id
-  await evalJs(`fetch('/api/projects/${projectId}', {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      assets: [{
-        id: 'revise-animation-asset',
-        type: 'role',
-        name: '测试角色',
-        fields: [{ label: '角色', value: '测试角色' }],
-        raw: '',
-        ratio: '3:4',
-        styleId: '',
-        status: 'idle',
-        prompt: '一只橘猫坐在木窗台上，水彩画风格',
-        resultUrl: '',
-        width: 0,
-        height: 0,
-        error: '',
-        updatedAt: new Date().toISOString(),
-      }],
-    }),
-  }).then(r => r.json())`)
-  await evalJs(`fetch('/api/projects/${projectId}/activate', { method: 'POST' }).then(r => r.json())`)
-  await cdp('Page.navigate', { url: `${base}/batch.html` })
-  await waitForPage(() => evalJs(`document.querySelector('[data-count="role"]')?.textContent.trim() === '1'`), 20_000)
-  await evalJs(`document.querySelector('[data-mode="batch"]').click(); true`)
-  await waitForPage(() => evalJs(`!document.querySelector('#tab-role').disabled`))
-  await evalJs(`document.querySelector('#tab-role').click(); true`)
-  await waitForPage(() => evalJs(`Boolean(document.querySelector('.asset-name-button'))`))
-  await evalJs(`document.querySelector('.asset-name-button').click(); true`)
-  await waitForPage(() => evalJs(`document.querySelector('#asset-modal').classList.contains('visible')`))
-  await evalJs(`document.querySelector('#modal-revise-prompt').click(); true`)
-  await waitForPage(() => evalJs(`document.querySelector('#revise-modal').classList.contains('visible')`))
-  await evalJs(`(() => {
-    const input = document.querySelector('#revise-instruction')
-    input.value = '改成清晨'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    document.querySelector('#revise-run').click()
-    return true
-  })()`)
-  await sleep(150)
-  const modalLoading = await snapshotModal('modal-loading')
-  assert.equal(modalLoading.busyClass, true)
-  assert.equal(modalLoading.layer, true)
-  assert.equal(modalLoading.runDisabled, true)
-  await waitForPage(() => evalJs(`document.querySelector('#revise-result-wrap').hidden === false`), 10_000)
-  await sleep(150)
-  const modalDone = await snapshotModal('modal-done')
-  assert.equal(modalDone.busyClass, false)
-  assert.equal(modalDone.layer, false)
+  // 资产弹窗与批量页已移除
+  const modalRemoved = await evalJs(`!document.querySelector('#asset-modal') && !document.querySelector('#dropzone')`)
+  assert.equal(modalRemoved, true)
 
-  await evalJs(`(() => {
-    const input = document.querySelector('#revise-instruction')
-    input.value = 'SLOW_REVISE 改成清晨'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    document.querySelector('#revise-run').click()
-    return true
-  })()`)
-  await sleep(200)
-  const modalSlow = await snapshotModal('modal-slow')
-  assert.equal(modalSlow.busyClass, true)
-  await evalJs(`document.querySelector('#revise-close').click(); true`)
-  await sleep(150)
-  const modalClosedBusy = await snapshotModal('modal-closed-busy')
-  await sleep(3600)
-  const modalClosedDone = await snapshotModal('modal-closed-done')
-  assert.equal(modalClosedBusy.modalVisible, false)
-  assert.equal(modalClosedBusy.busyClass, true)
-  assert.match(modalClosedBusy.pill, /AI 仍在改写/)
-  assert.equal(modalClosedDone.busyClass, false)
-  assert.equal(modalClosedDone.layer, false)
-
-  const report = { before, t100, t450, t700, done, doneLater, double, doubleCalls, slowMid, slowDone, cancelLoading, canceled, canceledLater, failed, fastDone, networkFailed, timeoutFailed, reduced, modalLoading, modalDone, modalSlow, modalClosedBusy, modalClosedDone, chatCount: chatRequests.length }
+  const report = { before, t100, t450, t700, done, doneLater, double, doubleCalls, slowMid, slowDone, cancelLoading, canceled, canceledLater, failed, fastDone, networkFailed, timeoutFailed, reduced, modalRemoved, chatCount: chatRequests.length }
   await writeFile(join(OUT, 'report.json'), JSON.stringify(report, null, 2))
   console.log('✓ 改写开始：加载态、转圈、扫光条启动，面板高度不跳')
   console.log('✓ 扫光条限制在面板内，不再横穿页面')
@@ -358,7 +283,7 @@ try {
   console.log('✓ 取消：面板收起、请求中止，旧结果不会回填')
   console.log('✓ 失败 / 网络中断 / 超时：动画都能结束，按钮恢复')
   console.log('✓ 减少动态效果：扫光和转圈停止，保留静态提示')
-  console.log('✓ 资产弹窗改写：忙碌层正常开始、结束，关窗后仍能收尾')
+  console.log('✓ 批量页与资产弹窗已从客户端移除')
   console.log(`测试报告：${join(OUT, 'report.json')}`)
 } finally {
   try { await fetch(`${base}/api/shutdown`, { method: 'POST', headers: { 'x-shutdown-token': 'shutdown' } }) } catch {}
@@ -416,27 +341,6 @@ async function snapshot(label) {
       resultHidden: result.hidden,
       resultHeight: result.hidden ? 0 : result.getBoundingClientRect().height,
       promptValue: document.querySelector('#free-prompt').value,
-    }
-  })()`)
-}
-
-async function snapshotModal(label) {
-  return evalJs(`(() => {
-    const field = document.querySelector('#modal-prompt-field')
-    const layer = field?.querySelector('.ai-busy-layer')
-    const pill = layer?.querySelector('.ai-busy-text')
-    const modal = document.querySelector('#revise-modal')
-    return {
-      label: ${JSON.stringify(label)},
-      modalVisible: modal.classList.contains('visible'),
-      busyClass: field?.classList.contains('is-ai-busy') || false,
-      layer: Boolean(layer),
-      pill: pill?.textContent || '',
-      runDisabled: document.querySelector('#revise-run').disabled,
-      runText: document.querySelector('#revise-run').textContent.trim(),
-      status: document.querySelector('#revise-status').textContent,
-      resultHidden: document.querySelector('#revise-result-wrap').hidden,
-      promptPaddingTop: field ? getComputedStyle(document.querySelector('#modal-prompt')).paddingTop : '',
     }
   })()`)
 }
