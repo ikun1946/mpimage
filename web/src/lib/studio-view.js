@@ -216,10 +216,11 @@ export function mountStudioView(api) {
     if (refs.length) {
       pill.classList.add('has-refs')
       const avatars = refs.slice(0, 3).map(r => `<img class="studio-ref-avatar" src="${escapeAttr(api.referenceUrl(r))}" alt="" />`).join('')
-      pill.innerHTML = `<span>参考图</span><span class="studio-ref-avatars">${avatars}</span><span class="studio-pill-x" data-clear-refs="1" title="清空参考图">×</span>`
+      pill.setAttribute('data-studio-pop', 'ref')
+      pill.setAttribute('aria-expanded', ui.openPopover === 'ref' ? 'true' : 'false')
+      pill.innerHTML = `<span class="pill-label">参考图</span><span class="studio-ref-avatars">${avatars}</span><span class="pill-x" data-clear-refs="1" role="button" aria-label="清空参考图" title="清空参考图">×</span>`
     } else {
-      pill.classList.remove('has-refs')
-      pill.innerHTML = '参考图 <span class="plus">+</span>'
+      renderPills()
     }
   }
 
@@ -278,34 +279,38 @@ export function mountStudioView(api) {
     const refs = api.getReferences() || []
     const refAvatars = refs.slice(0, 3).map(r => `<img class="studio-ref-avatar" src="${escapeAttr(api.referenceUrl(r))}" alt="" />`).join('')
     const refPill = refs.length
-      ? `<span class="studio-pill studio-ref-pill has-refs" ${popAttrs('ref')} role="button" tabindex="0">
-          <span>参考图</span><span class="studio-ref-avatars">${refAvatars}</span><span class="studio-pill-x" data-clear-refs="1" title="清空参考图">×</span>
-        </span>`
-      : `<button type="button" class="studio-pill" ${popAttrs('ref')}>参考图 <span class="plus">+</span></button>`
+      ? `<button type="button" class="studio-pill studio-ref-pill has-refs" ${popAttrs('ref')}>
+          <span class="pill-label">参考图</span><span class="studio-ref-avatars">${refAvatars}</span><span class="pill-x" data-clear-refs="1" role="button" aria-label="清空参考图" title="清空参考图">×</span>
+        </button>`
+      : `<button type="button" class="studio-pill" ${popAttrs('ref')}><span class="pill-label">参考图</span><span class="pill-plus">＋</span></button>`
 
-    const modelPill = `<button type="button" class="studio-pill" ${popAttrs('model')}><span class="studio-chip">${escapeHtml(modelLabel)}</span><span class="caret">▾</span></button>`
+    const chevron = '<svg class="pill-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+    const modelPill = `<button type="button" class="studio-pill" ${popAttrs('model')}><span class="pill-val">${escapeHtml(modelLabel)}</span>${chevron}</button>`
     const modelPop = popPanel('生图模型', models.map(m =>
       popItem(m.label, m.value === modelSel?.value, `data-set-model="${escapeAttr(m.value)}"`)).join(''))
 
-    const ratioPill = `<button type="button" class="studio-pill" ${popAttrs('ratio')}><span class="studio-chip">${escapeHtml(ratioVal)}</span><span class="caret">▾</span></button>`
+    const ratioPill = `<button type="button" class="studio-pill" ${popAttrs('ratio')}><span class="pill-val">${escapeHtml(ratioVal)}</span>${chevron}</button>`
     const ratioPop = popPanel('画面比例', `<div class="studio-ratio-grid">${ratios.map(r =>
       `<button type="button" class="studio-ratio-cell ${r.id === ratioVal ? 'selected' : ''}" data-set-ratio="${escapeAttr(r.id)}">${escapeHtml((r.shortLabel || r.id).replace(/\s+/g, ''))}</button>`).join('')}</div>`)
 
-    const resPill = `<button type="button" class="studio-pill" ${popAttrs('res')}><span>${resVal === 'auto' ? '清晰度 auto' : escapeHtml(resVal)}</span><span class="caret">▾</span></button>`
-    const resPop = popPanel('清晰度档位', resolutions.map(r =>
+    const resPill = `<button type="button" class="studio-pill" ${popAttrs('res')}><span class="pill-label">清晰度</span><span class="pill-val">${resVal === 'auto' ? 'auto' : escapeHtml(resVal)}</span>${chevron}</button>`
+    const resNoteText = $('free-resolution-note')?.textContent || ''
+    const resNoteHint = resNoteText ? `<div class="studio-pop-note">${escapeHtml(resNoteText)}</div>` : ''
+    const resPop = popPanel('清晰度档位', resNoteHint + resolutions.map(r =>
       popItem(r.label, r.value === resVal, `data-set-res="${escapeAttr(r.value)}"`)).join(''))
 
-    const bgPill = `<button type="button" class="studio-pill" ${popAttrs('bg')}><span>背景 ${escapeHtml(bgText)}</span><span class="caret">▾</span></button>`
+    const bgPill = `<button type="button" class="studio-pill" ${popAttrs('bg')}><span class="pill-label">背景</span><span class="pill-val">${escapeHtml(bgText)}</span>${chevron}</button>`
     const bgPop = popPanel('背景输出', backgrounds.map(b =>
       popItem(b.label, b.value === bgSel?.value, `data-set-bg="${escapeAttr(b.value)}"`)).join(''))
 
-    const countPill = `<button type="button" class="studio-pill" ${popAttrs('count')}><span>张数</span><span class="studio-chip">${countVal}</span><span class="caret">▾</span></button>`
+    const countPill = `<button type="button" class="studio-pill" ${popAttrs('count')}><span class="pill-label">张数</span><span class="pill-val">${countVal}</span>${chevron}</button>`
     const countPop = popPanel('一次生成张数', [1, 2, 3, 4].map(n =>
       popItem(`${n} 张`, n === countVal, `data-set-count="${n}"`, n === 4 ? '最多 4 张' : '')).join(''))
 
     const stylePill = `<button type="button" class="studio-pill ${styleVal ? 'accent' : ''}" ${popAttrs('style')}>
-        <span>风格</span><span class="studio-chip">${escapeHtml(styleLabel)}</span>
-        ${styleVal ? '<span class="studio-pill-x" data-clear-style="1" title="取消风格">×</span>' : '<span class="caret">▾</span>'}
+        <span class="pill-label">风格</span><span class="pill-val">${escapeHtml(styleLabel)}</span>
+        ${styleVal ? '<span class="pill-x" data-clear-style="1" role="button" aria-label="取消风格" title="取消风格">×</span>' : chevron}
       </button>`
     const stylePop = popPanel('自由创作风格',
       popItem('无', !styleVal, 'data-set-style=""') +
