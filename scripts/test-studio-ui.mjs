@@ -344,7 +344,58 @@ try {
   await new Promise(r => setTimeout(r, 100))
   assert.equal(await evalJs(`document.querySelector('#studio-detail').hidden`), true, '第二次 ESC 应关闭详情页')
 
+  // 12.5 长提示词输入框：旧快照 split 布局下粘贴 571 字与刷新恢复草稿，都必须撑高且滚轮不滚整页
+  const longAuditPrompt = '严格以参考图为基础进行图生图编辑，16:9 横向宽屏正面平视视角，100%保留参考图的科幻全息面板外框轮廓、四角切角装甲边、顶部香槟金细线六边形标题槽、两侧金色菱形节点、顶部四芒星辉与三层金色倾斜轨道环，保留左侧独立竖区内的S形发光公路导航线条与三个同心圆波纹定位光点，保留右侧上下各三格的空槽位几何边框，不改变整体比例与分区位置。 优化材质为电影级3D国漫写实CG全息光屏质感：屏体更加轻薄半透明，内部呈深邃通透的冰蓝色微光渐变并带极细微的全息光晕与柔和边缘散光，外边框电光冰蓝高亮发光，四角与底边中心散发清冷光晕。 在右侧中央最大空白主任务区域内，以居左或居中偏上、视觉重心稳重醒目的方式，清晰渲染唯一一行锐利发光的冰白色现代无衬线中文黑体字：『今日任务：最低行驶里程100公里。』字体边缘干净无锯齿、带极轻微的冰蓝色外发光，字号大而清晰易读，完整单行或干净整齐的两行排布，标点准确无误。 严格禁令：除这一整行指定文字外，画面其余所有位置绝对禁止出现任何文字、数字、字母、符号或乱码——顶部金色六边形标题框、右侧上排3个倾斜空框、右侧下排3个长胶囊空框、左侧公路导航区全部保持纯净空白的半透明装饰状态，不添加按钮、进度条文字或图标说明。将面板外围原本的深灰色背景替换为完全纯净均一的纯黑色背景，画面无其他物体、无杂色、无水印、无边框裁切。'
+  await evalJs(`(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('moying.assetStudio.v2.'))
+    const prev = key ? JSON.parse(localStorage.getItem(key)) : { assets: [] }
+    prev.freePrompt = ${JSON.stringify(longAuditPrompt)}
+    prev.freeLayout = 'split'
+    localStorage.setItem(key || 'moying.assetStudio.v2.test', JSON.stringify(prev))
+    return true
+  })()`)
+  await cdp('Page.reload', { ignoreCache: true })
+  await waitForPage(() => evalJs(`document.querySelector('#free-prompt')?.value.length === 571`), 15_000)
+  await new Promise(r => setTimeout(r, 800))
+  const longBoxAfterReload = await evalJs(`(() => {
+    const t = document.querySelector('#free-prompt')
+    return { layout: document.querySelector('.free-layout').dataset.layout, rectH: t.getBoundingClientRect().height, scrollH: t.scrollHeight, clientH: t.clientHeight, styleH: t.style.height }
+  })()`)
+  assert.ok(longBoxAfterReload.rectH >= 170, `刷新恢复 571 字提示词后输入框高度应明显撑开（应 ≥170px），实际: ${JSON.stringify(longBoxAfterReload)}`)
+  assert.equal(longBoxAfterReload.layout, 'stack')
+  await shot('05b-long-prompt-expanded.png')
+
+  // 超长提示词（多段换行，超过 320px 上限）用 CDP 真实滚轮测试滚动链不穿透
+  await evalJs(`(() => {
+    const t = document.querySelector('#free-prompt')
+    t.focus()
+    t.value = ${JSON.stringify(longAuditPrompt + '\n\n' + longAuditPrompt + '\n\n' + longAuditPrompt)}
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await new Promise(r => setTimeout(r, 200))
+  const tallInfo = await evalJs(`(() => {
+    const t = document.querySelector('#free-prompt')
+    window.scrollTo(0, 0)
+    t.scrollTop = 0
+    const r = t.getBoundingClientRect()
+    return { x: Math.round(r.left + 120), y: Math.round(r.top + 40), maxScroll: t.scrollHeight - t.clientHeight, clientH: t.clientHeight, winY: window.scrollY }
+  })()`)
+  assert.ok(tallInfo.clientH <= 320 && tallInfo.maxScroll > 100, `超长文本应封顶在 320px 并内部可滚，实际: ${JSON.stringify(tallInfo)}`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: tallInfo.x, y: tallInfo.y, deltaX: 0, deltaY: 180 })
+  await new Promise(r => setTimeout(r, 250))
+  const wheelState = await evalJs(`({ textScroll: Math.round(document.querySelector('#free-prompt').scrollTop), winY: Math.round(window.scrollY) })`)
+  assert.ok(wheelState.textScroll > 0, `滚轮应滚动输入框文本，实际: ${JSON.stringify(wheelState)} hit=${await evalJs(`document.elementFromPoint(${tallInfo.x}, ${tallInfo.y})?.outerHTML?.slice(0, 160)`) }`)
+  assert.equal(wheelState.winY, Math.round(tallInfo.winY), '滚轮在输入框上滚动时页面不应跟着滚')
+  await shot('05c-long-prompt-scrolled.png')
+
   // 13. 深色模式切换
+  await evalJs(`(() => {
+    const t = document.querySelector('#free-prompt')
+    t.value = '傍晚的草原公路，电影感光线'
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
   await evalJs(`document.querySelector('#studio-theme-toggle').click(); true`)
   await new Promise(r => setTimeout(r, 200))
   assert.equal(await evalJs(`document.documentElement.dataset.theme`), 'dark')

@@ -66,23 +66,30 @@
 .studio-composer {
   position: relative;
   background: var(--surface-solid);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line) !important;
   border-radius: 14px;
-  box-shadow: var(--shadow-soft);
+  box-shadow: var(--shadow-soft) !important;
+  padding: 0 !important;
   transition: border-color 0.15s ease;
 }
 .studio-composer:focus-within { border-color: var(--moss); }
-.studio-input-main { display: contents; }
+.studio-input-main { display: block; width: 100%; min-width: 0; }
 .studio-composer.input-bar.is-revising .input-main { display: block; }
 .studio-composer.input-bar.is-revising .studio-input-main { display: none !important; }
 .studio-composer.input-bar.is-revising .studio-ref-strip { display: none; }
 .studio-composer.input-bar.is-revising .studio-composer-actions { display: none; }
 #panel-free .studio-form .input-main .studio-textarea.textarea,
 #panel-free .free-form .input-main .studio-textarea.textarea,
+#panel-free .free-layout[data-layout="split"] .free-form .input-main .textarea.studio-textarea,
 .studio-form .studio-textarea.textarea {
   display: block; width: 100%;
-  min-height: 54px; max-height: 250px !important;
+  flex: none !important;
+  min-height: 60px !important; max-height: 320px !important;
+  height: auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(29, 36, 32, 0.22) transparent;
   padding: 15px 138px 14px 16px !important;
   font-size: 14px !important;
   line-height: 1.65 !important;

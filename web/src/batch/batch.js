@@ -1559,7 +1559,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     /* ===== 自由创作布局：上下（预览在上）/ 左右（表单在左） ===== */
 
     function applyFreeLayout() {
-      const layout = state.freeLayout === 'split' ? 'split' : 'stack'
+      const layout = 'stack'
       state.freeLayout = layout
       if (dom.freeLayout) dom.freeLayout.dataset.layout = layout
       document.querySelectorAll('[data-free-layout]').forEach(button => {
@@ -1692,6 +1692,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     function renderActivePanel() {
       state.activeTab = 'free'
       if (dom.panels.free) dom.panels.free.hidden = false
+      requestAnimationFrame(resizeFreePrompt)
     }
 
     function switchTab(tab) {
@@ -2725,20 +2726,18 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     /** 带 data-ratio-select 的下拉统一从这里渲染；free-ratio 保留用户上次的选择 */
-    /** 输入条按内容长高，超过 250px 后内部滚动 */
+    /** 输入条按内容长高，超过 320px 后内部滚动 */
     function resizeFreePrompt() {
       const input = dom.freePrompt
       if (!input) return
-      // 注意不能用 input.offsetParent 判断可见性：新布局的 .input-main 用了 display: contents，
-      // 浏览器会把它算成 null 导致函数直接 return、输入框永远不撑高。
       // 只在「AI 改写面板展开、输入区被显式隐藏」时才跳过测量。
       if (dom.freePromptShell?.classList.contains('is-revising') || dom.freePrompt.hidden || dom.freePrompt.style.display === 'none') return
       if (input.getClientRects().length === 0) return
-      const prevOverflow = input.style.overflowY
       input.style.overflowY = 'hidden'
       input.style.height = 'auto'
-      input.style.height = `${Math.min(Math.max(input.scrollHeight, 54), 250)}px`
-      input.style.overflowY = input.scrollHeight > 250 ? 'auto' : prevOverflow || 'hidden'
+      const contentHeight = input.scrollHeight
+      input.style.height = `${Math.min(Math.max(contentHeight, 66), 320)}px`
+      input.style.overflowY = 'auto'
     }
 
     /** 生成中的发送键：图标换成转圈，文案交给 aria-label */
@@ -6066,7 +6065,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       if (dom.freePrompt && dom.freePrompt.value !== state.freePrompt) {
         dom.freePrompt.value = state.freePrompt
         dom.freeCount.textContent = String(state.freePrompt.length)
-        resizeFreePrompt()
+      }
+      if (dom.freePrompt && !dom.freePromptShell?.classList.contains('is-revising')) {
+        requestAnimationFrame(resizeFreePrompt)
       }
       if (state.freeImageUrl && !freeCollageItems.some(item => item.url === state.freeImageUrl)) {
         // 历史还没拉回来时，先把刷新前的结果图放进结果墙
@@ -6526,6 +6527,20 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       pageUnloading = true
     })
     window.addEventListener('resize', resizeFreePrompt)
+
+        // 在输入框卡片上滚轮：优先滚动提示词文本，绝不穿透去滚整页
+        freeShell.addEventListener('wheel', event => {
+          if (dom.freePromptShell?.classList.contains('is-revising')) return
+          const input = dom.freePrompt
+          if (input.hidden || input.style.display === 'none') return
+          const canScroll = input.scrollHeight - input.clientHeight > 1
+          if (canScroll) {
+            event.preventDefault()
+            input.scrollTop = Math.max(0, Math.min(input.scrollHeight - input.clientHeight, input.scrollTop + event.deltaY))
+          } else if (event.target === input || input.contains(event.target)) {
+            event.preventDefault()
+          }
+        }, { passive: false })
       }
 
       // 拼图结果墙：拖动排序、拖到输入框作参考图、悬停查看/下载
