@@ -20,10 +20,13 @@ export function mountStudioView(api) {
     promptExpanded: false,
     refTab: 'generated', // generated | liked
     refBusy: false,
-    refDisabledPaths: new Set(), // 未勾选参与本次生成的参考图 path（仅本面板交互展示，生成仍传全部或取消移出）
+    refDisabledPaths: new Set(), // 未勾选参与本次生成的参考图 path（生成时跳过）
+    dismissedErrors: new Set(), // 已点「知道了」的失败槽位，避免每次 renderGrid 又冒出来
     likes: loadLikes(),
     libRefMap: new Map(), // 图库 URL -> 上传后存入 state.freeReferences 的参考图对象引用
+    refLimit: 24, // 弹窗图库分页：每次加载 24 张，滚到底再加载下一批
   }
+  const REF_PAGE_SIZE = 24
 
   function loadLikes() {
     try { return new Set(JSON.parse(localStorage.getItem('huajing-studio-likes-v1') || '[]')) } catch { return new Set() }
@@ -31,11 +34,15 @@ export function mountStudioView(api) {
   function saveLikes() {
     try { localStorage.setItem('huajing-studio-likes-v1', JSON.stringify([...ui.likes])) } catch {}
   }
+  function activeReferencePaths() {
+    return (api.getReferences() || []).filter(ref => !ui.refDisabledPaths.has(ref.path))
+  }
   function toggleLike(url) {
     if (!url) return
     if (ui.likes.has(url)) { ui.likes.delete(url); toast('已取消收藏') } else { ui.likes.add(url); toast('已收藏，可在参考图弹窗的「收藏的图片」里查看') }
     saveLikes()
-    renderPills()
+    if (ui.openPopover === 'ref') refreshRefTabsAndLib()
+    else renderPills()
     renderDetail()
   }
 
@@ -99,57 +106,132 @@ export function mountStudioView(api) {
   }
 
   function renderRefPopover() {
-    const refs = api.getReferences() || []
     const library = api.getItems() || []
     const shown = ui.refTab === 'liked' ? library.filter(it => ui.likes.has(it.url)) : library
-    const selectedRefObjects = new Set(refs)
-    const leftBody = refs.length
-      ? refs.map((ref, index) => {
-        const url = api.referenceUrl(ref)
-        return `<div class="studio-ref-row" data-ref-row="${index}">
-          <img src="${escapeAttr(url)}" alt="" data-ref-preview="${escapeAttr(url)}" title="查看大图" />
-          <div class="studio-ref-row-meta">
-            <label class="studio-ref-check"><input type="checkbox" checked data-ref-check="${index}" /> <span>用作参考图</span></label>
-            <span class="studio-ref-sub">图${index + 1} · 参与本次生成</span>
-          </div>
-          <button type="button" class="studio-ref-row-del" data-ref-remove="${index}" title="移除这张参考图">×</button>
-        </div>`
-      }).join('')
-      : '<p class="studio-ref-empty">从右侧挑选已经生成过的图片，或点「上传本地图片」添加。<br><br>选好的参考图会按从左到右的顺序作为「图1、图2…」传给生图模型。</p>'
-
-    const rightBody = ui.refBusy
-      ? '<div class="studio-ref-loading">正在上传参考图…</div>'
-      : shown.length
-        ? shown.map(it => {
-          const isPicked = findRefIndexByUrl(it.url) >= 0
-          const isLiked = ui.likes.has(it.url)
-          return `<div class="studio-ref-lib-item ${isPicked ? 'picked' : ''}" data-ref-lib-url="${escapeAttr(it.url)}" data-ref-lib-name="${escapeAttr(it.name || '')}" title="点击${isPicked ? '移除' : '选作'}参考图">
-            <img src="${escapeAttr(it.url)}" alt="${escapeAttr(it.name || '')}" loading="lazy" />
-            ${isPicked ? '<span class="studio-ref-picked-tag">已选 ✓</span>' : ''}
-            <button type="button" class="studio-ref-like-btn ${isLiked ? 'liked' : ''}" data-ref-like-url="${escapeAttr(it.url)}" title="${isLiked ? '取消收藏' : '收藏'}">♥</button>
-          </div>`
-        }).join('')
-        : `<div class="studio-ref-empty">${ui.refTab === 'liked' ? '还没有收藏的图片。<br>点右侧图片右上角的 ♥ 就能收藏，或回到「已生成图片」挑选。' : '还没有生成过的图片。'}</div>`
 
     return `<div class="studio-ref-modal" role="dialog" aria-label="参考图选择面板">
       <div class="studio-ref-left">
-        <div class="studio-ref-left-head">
-          <strong>参考图${refs.length ? ` (${refs.length}/6)` : ''}</strong>
-          ${refs.length ? '<button type="button" class="studio-ref-clear-all" data-ref-clear-all="1">清空全部</button>' : ''}
-        </div>
-        <div class="studio-ref-left-list">${leftBody}</div>
-        <div class="studio-ref-left-foot">
-          <button type="button" class="studio-ref-upload-btn" data-ref-upload-btn="1" ${ui.refBusy || refs.length >= 6 ? 'disabled' : ''}>⇪ 上传本地图片</button>
-        </div>
+        <div class="studio-ref-left-head" data-ref-left-head></div>
+        <div class="studio-ref-left-list" data-ref-left-list></div>
+        <div class="studio-ref-left-foot" data-ref-left-foot></div>
       </div>
       <div class="studio-ref-right">
         <div class="studio-ref-tabs">
           <button type="button" class="studio-ref-tab ${ui.refTab === 'generated' ? 'active' : ''}" data-ref-tab="generated">已生成图片${library.length ? ` (${library.length})` : ''}</button>
           <button type="button" class="studio-ref-tab ${ui.refTab === 'liked' ? 'active' : ''}" data-ref-tab="liked">收藏的图片${ui.likes.size ? ` (${ui.likes.size})` : ''}</button>
         </div>
-        <div class="studio-ref-masonry">${rightBody}</div>
+        <div class="studio-ref-masonry" data-ref-masonry></div>
       </div>
     </div>`
+  }
+
+  function renderRefLeftPanel(popover) {
+    if (!popover) return
+    const refs = api.getReferences() || []
+    popover.querySelector('[data-ref-left-head]').innerHTML = `
+      <strong>参考图${refs.length ? ` (${refs.length}/6)` : ''}</strong>
+      ${refs.length ? '<button type="button" class="studio-ref-clear-all" data-ref-clear-all="1">清空全部</button>' : ''}`
+    popover.querySelector('[data-ref-left-list]').innerHTML = refs.length
+      ? refs.map((ref, index) => {
+        const url = api.referenceUrl(ref)
+        const checked = !ui.refDisabledPaths.has(ref.path)
+        return `<div class="studio-ref-row">
+          <img src="${escapeAttr(url)}" alt="" data-ref-preview="${escapeAttr(url)}" title="查看大图" />
+          <div class="studio-ref-row-meta">
+            <label class="studio-ref-check"><input type="checkbox" ${checked ? 'checked' : ''} data-ref-check="${escapeAttr(ref.path)}" /> <span>用作参考图</span></label>
+            <span class="studio-ref-sub">${checked ? `图${index + 1} · 参与本次生成` : '暂不传给生图模型'}</span>
+          </div>
+          <button type="button" class="studio-ref-row-del" data-ref-remove="${index}" title="移除这张参考图">×</button>
+        </div>`
+      }).join('')
+      : '<p class="studio-ref-empty">从右侧挑选已经生成过的图片，或点「上传本地图片」添加。<br><br>选好的参考图会按顺序作为「图1、图2…」传给生图模型。</p>'
+    popover.querySelector('[data-ref-left-foot]').innerHTML =
+      `<button type="button" class="studio-ref-upload-btn" data-ref-upload-btn="1" ${ui.refBusy || refs.length >= 6 ? 'disabled' : ''}>⇪ 上传本地图片</button>`
+  }
+
+  function refLibCardHtml(it) {
+    const isPicked = findRefIndexByUrl(it.url) >= 0
+    const isLiked = ui.likes.has(it.url)
+    return `<div class="studio-ref-lib-item ${isPicked ? 'picked' : ''}" data-ref-lib-url="${escapeAttr(it.url)}" data-ref-lib-name="${escapeAttr(it.name || '')}" title="点击${isPicked ? '移除' : '选作'}参考图">
+      <img src="${escapeAttr(it.url)}" alt="${escapeAttr(it.name || '')}" loading="lazy" />
+      ${isPicked ? '<span class="studio-ref-picked-tag">已选 ✓</span>' : ''}
+      <button type="button" class="studio-ref-like-btn ${isLiked ? 'liked' : ''}" data-ref-like-url="${escapeAttr(it.url)}" title="${isLiked ? '取消收藏' : '收藏'}">♥</button>
+    </div>`
+  }
+
+  function currentRefLibrary() {
+    const library = api.getItems() || []
+    return ui.refTab === 'liked' ? library.filter(it => ui.likes.has(it.url)) : library
+  }
+
+  // 整页重铺图库（仅切页签、搜索或打开时调用）
+  function renderRefLibrary(resetLimit = false) {
+    const popover = pillsHost.querySelector('.studio-ref-popover')
+    if (!popover) return
+    if (resetLimit) ui.refLimit = REF_PAGE_SIZE
+    const shown = currentRefLibrary()
+    const visible = shown.slice(0, ui.refLimit)
+    const host = popover.querySelector('[data-ref-masonry]')
+    popover.querySelector('.studio-ref-upload-inline')?.remove()
+    if (ui.refBusy) {
+      host.innerHTML = '<div class="studio-ref-upload-inline" data-ref-uploading="1">正在上传参考图，上传完成后会自动加入左侧…</div>'
+    }
+    if (shown.length) {
+      const more = ui.refLimit < shown.length
+        ? `<div class="studio-ref-loadmore">已显示 ${visible.length} / ${shown.length} 张，往下滚动加载更多</div>`
+        : `<div class="studio-ref-loadmore">已显示全部 ${shown.length} 张</div>`
+      host.innerHTML = (ui.refBusy ? '<div class="studio-ref-upload-inline" data-ref-uploading="1">正在上传参考图…</div>' : '') + visible.map(refLibCardHtml).join('') + more
+    } else {
+      host.innerHTML = (ui.refBusy ? '<div class="studio-ref-upload-inline" data-ref-uploading="1">正在上传参考图…</div>' : '') + `<div class="studio-ref-empty">${ui.refTab === 'liked' ? '还没有收藏的图片。<br>点图片右上角的 ♥ 就能收藏，或回到「已生成图片」挑选。' : '还没有生成过的图片。'}</div>`
+    }
+    renderRefLeftPanel(popover)
+  }
+
+  // 局部刷新（点选/删除参考图时保持右侧滚动位置不变）
+  function refreshRefSelectionUI() {
+    const popover = pillsHost.querySelector('.studio-ref-popover')
+    if (!popover) { renderPills(); return }
+    renderRefLeftPanel(popover)
+    popover.querySelectorAll('[data-ref-lib-url]').forEach(el => {
+      const url = el.dataset.refLibUrl
+      const isPicked = findRefIndexByUrl(url) >= 0
+      el.classList.toggle('picked', isPicked)
+      el.title = isPicked ? '点击移除参考图' : '点击选作参考图'
+      const tag = el.querySelector('.studio-ref-picked-tag')
+      if (isPicked && !tag) el.insertAdjacentHTML('beforeend', '<span class="studio-ref-picked-tag">已选 ✓</span>')
+      else if (!isPicked && tag) tag.remove()
+      const likeBtn = el.querySelector('.studio-ref-like-btn')
+      if (likeBtn) likeBtn.classList.toggle('liked', ui.likes.has(url))
+    })
+    // 同步胶囊上的小圆缩略图（不重建右侧图库）
+    syncRefPillVisual()
+  }
+
+  function syncRefPillVisual() {
+    const refs = api.getReferences() || []
+    const pillWrap = pillsHost.querySelector('.studio-ref-anchor')
+    if (!pillWrap) return
+    const pill = pillWrap.querySelector('.studio-pill')
+    if (!pill) return
+    if (refs.length) {
+      pill.classList.add('has-refs')
+      const avatars = refs.slice(0, 3).map(r => `<img class="studio-ref-avatar" src="${escapeAttr(api.referenceUrl(r))}" alt="" />`).join('')
+      pill.innerHTML = `<span>参考图</span><span class="studio-ref-avatars">${avatars}</span><span class="studio-pill-x" data-clear-refs="1" title="清空参考图">×</span>`
+    } else {
+      pill.classList.remove('has-refs')
+      pill.innerHTML = '参考图 <span class="plus">+</span>'
+    }
+  }
+
+  function refreshRefTabsAndLib() {
+    const popover = pillsHost.querySelector('.studio-ref-popover')
+    if (!popover) { renderPills(); return }
+    const library = api.getItems() || []
+    const tabs = popover.querySelector('.studio-ref-tabs')
+    tabs.innerHTML = `
+      <button type="button" class="studio-ref-tab ${ui.refTab === 'generated' ? 'active' : ''}" data-ref-tab="generated">已生成图片${library.length ? ` (${library.length})` : ''}</button>
+      <button type="button" class="studio-ref-tab ${ui.refTab === 'liked' ? 'active' : ''}" data-ref-tab="liked">收藏的图片${ui.likes.size ? ` (${ui.likes.size})` : ''}</button>`
+    renderRefLibrary(true)
   }
   function popItem(label, active, attrs, sub = '') {
     return `<button type="button" class="studio-pop-item ${active ? 'selected' : ''}" ${attrs}>
@@ -241,12 +323,17 @@ export function mountStudioView(api) {
       `<div class="studio-pill-wrap studio-ref-anchor">${refPill}${ui.openPopover === 'ref' ? `<div class="studio-popover studio-ref-popover">${renderRefPopover()}</div>` : ''}</div>` +
       '<button type="button" class="studio-pill" data-studio-action="revise">AI 改写</button>' +
       '<button type="button" class="studio-clear-btn" data-studio-action="reset">清空参数</button>'
+
+    if (ui.openPopover === 'ref') {
+      renderRefLibrary(true)
+      fitRefPopover()
+    }
   }
 
   function renderGrid() {
     grid.style.gridTemplateColumns = `repeat(${ui.cols}, minmax(0, 1fr))`
     const items = (api.getItems() || [])
-    const slots = (api.getSlots ? api.getSlots() : [])
+    const slots = (api.getSlots ? api.getSlots() : []).filter(s => s.status !== 'error' || !ui.dismissedErrors.has(s.key))
     const filteredItems = items.filter(item => {
       if (!ui.search) return true
       const prompt = api.getPromptFor(item) || ''
@@ -432,6 +519,10 @@ export function mountStudioView(api) {
       const key = popBtn.dataset.studioPop
       ui.openPopover = ui.openPopover === key ? '' : key
       renderPills()
+      if (ui.openPopover === 'ref') {
+        renderRefLibrary(true)
+        fitRefPopover()
+      }
       return
     }
     const pick = (attr, selectId) => {
@@ -549,13 +640,14 @@ export function mountStudioView(api) {
     }
     if (target.closest('[data-ref-clear-all]')) {
       api.clearReferences()
-      renderPills()
+      ui.libRefMap.clear()
+      refreshRefSelectionUI()
       return
     }
     const del = target.closest('[data-ref-remove]')
     if (del) {
       api.removeReference(Number(del.dataset.refRemove))
-      renderPills()
+      refreshRefSelectionUI()
       return
     }
     const prevImg = target.closest('[data-ref-preview]')
@@ -566,74 +658,131 @@ export function mountStudioView(api) {
     const tabBtn = target.closest('[data-ref-tab]')
     if (tabBtn) {
       ui.refTab = tabBtn.dataset.refTab
-      renderPills()
+      refreshRefTabsAndLib()
       return
     }
     const likeBtn = target.closest('[data-ref-like-url]')
     if (likeBtn) {
       toggleLike(likeBtn.dataset.refLikeUrl)
+      if (ui.refTab === 'liked') refreshRefTabsAndLib()
+      else refreshRefSelectionUI()
       return
     }
     const item = target.closest('[data-ref-lib-url]')
-    if (item && !ui.refBusy) {
+    if (item) {
       const url = item.dataset.refLibUrl
+      if (item.dataset.refPending === '1') return
       const existing = findRefIndexByUrl(url)
       if (existing >= 0) {
         api.removeReference(existing)
-        renderPills()
+        refreshRefSelectionUI()
         return
       }
       if ((api.getReferences() || []).length >= 6) {
         toast('参考图最多 6 张', true)
         return
       }
-      ui.refBusy = true
-      renderPills()
+      item.dataset.refPending = '1'
+      item.classList.add('pending')
       try {
         const beforeSet = new Set(api.getReferences() || [])
         await api.attachLibraryReference(url, item.dataset.refLibName)
         const added = (api.getReferences() || []).find(r => !beforeSet.has(r))
         if (added) ui.libRefMap.set(url, added)
       } finally {
-        ui.refBusy = false
-        renderPills()
+        item.dataset.refPending = ''
+        refreshRefSelectionUI()
       }
     }
+  })
+
+  // 滚动接近底部时加载下一批（每次 24 张），保留已有滚动位置
+  pillsHost.addEventListener('scroll', event => {
+    const host = event.target
+    if (!(host instanceof HTMLElement) || !host.matches('[data-ref-masonry]')) return
+    if (host.scrollHeight - host.scrollTop - host.clientHeight > 180) return
+    const total = currentRefLibrary().length
+    if (ui.refLimit >= total) return
+    const prevHeight = host.scrollHeight
+    ui.refLimit = Math.min(total, ui.refLimit + REF_PAGE_SIZE)
+    const visible = currentRefLibrary().slice(0, ui.refLimit)
+    const more = ui.refLimit < total
+      ? `<div class="studio-ref-loadmore">已显示 ${visible.length} / ${total} 张，往下滚动加载更多</div>`
+      : `<div class="studio-ref-loadmore">已显示全部 ${total} 张</div>`
+    host.innerHTML = visible.map(refLibCardHtml).join('') + more
+  }, true)
+
+  // 根据弹窗上方剩余空间调整高度，保证弹窗不超出屏幕下沿
+  function fitRefPopover() {
+    requestAnimationFrame(() => {
+      const popover = pillsHost.querySelector('.studio-ref-popover')
+      const toolbar = document.querySelector('.studio-toolbar')
+      if (!popover || !toolbar) return
+      const zoom = parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1
+      const topVisual = toolbar.getBoundingClientRect().bottom + 8
+      const availableCssPx = Math.max(200, (window.innerHeight - topVisual - 24) / zoom)
+      const h = Math.min(540, availableCssPx)
+      popover.style.maxHeight = `${h}px`
+      const modal = popover.querySelector('.studio-ref-modal')
+      if (modal) {
+        modal.style.height = `${h}px`
+        modal.style.minHeight = '0'
+      }
+    })
+  }
+  window.addEventListener('resize', () => {
+    if (ui.openPopover === 'ref') fitRefPopover()
   })
 
   pillsHost.addEventListener('change', event => {
     const target = event.target
     if (target instanceof HTMLInputElement && target.dataset.refCheck !== undefined) {
-      // 取消勾选视为从本次生成参考图中移出
-      if (!target.checked) {
-        api.removeReference(Number(target.dataset.refCheck))
-        renderPills()
+      const path = target.dataset.refCheck
+      if (target.checked) {
+        ui.refDisabledPaths.delete(path)
+        api.setReferenceDisabled?.(path, false)
+      } else {
+        ui.refDisabledPaths.add(path)
+        api.setReferenceDisabled?.(path, true)
       }
+      refreshRefSelectionUI()
     }
   })
 
   // 输入框粘贴 / 拖入参考图、文件选择框多选上传后，若弹窗开着立即刷新列表与胶囊
   const legacyBusy = $('free-ref-busy')
+  let lastRefBusy = false
   if (legacyBusy) {
     new MutationObserver(() => {
       if (ui.openPopover !== 'ref') return
-      ui.refBusy = !legacyBusy.hidden
-      renderPills()
+      const nextBusy = !legacyBusy.hidden
+      if (nextBusy === lastRefBusy) return
+      lastRefBusy = nextBusy
+      ui.refBusy = nextBusy
+      renderRefLibrary(false)
     }).observe(legacyBusy, { attributes: true, attributeFilter: ['hidden'] })
-  }
-  const refFileInput = $('free-ref-file')
-  if (refFileInput) {
-    refFileInput.addEventListener('change', () => {
-      setTimeout(() => renderPills(), 150)
-      setTimeout(() => renderPills(), 1200)
-    })
   }
 
   const legacyGrid = $('free-collage-grid')
   if (legacyGrid) {
+    let lastLibSignature = ''
     new MutationObserver(() => {
       renderGrid()
-      if (ui.openPopover === 'ref') renderPills()
+      const lib = api.getItems() || []
+      const sig = `${lib.length}:${lib[0]?.url || ''}`
+      if (ui.openPopover === 'ref' && sig !== lastLibSignature) {
+        lastLibSignature = sig
+        const host = pillsHost.querySelector('[data-ref-masonry]')
+        const scrollTop = host?.scrollTop || 0
+        const prevLimit = ui.refLimit
+        refreshRefTabsAndLib()
+        ui.refLimit = Math.max(prevLimit, ui.refLimit)
+        renderRefLibrary(false)
+        const nextHost = pillsHost.querySelector('[data-ref-masonry]')
+        if (nextHost) nextHost.scrollTop = scrollTop
+      } else if (ui.openPopover !== 'ref') {
+        lastLibSignature = sig
+      }
     }).observe(legacyGrid, { childList: true, subtree: true })
   }
 
@@ -657,7 +806,10 @@ export function mountStudioView(api) {
     const dismiss = event.target.closest('[data-dismiss-slot]')
     if (dismiss) {
       event.stopPropagation()
-      dismiss.closest('.studio-card')?.remove()
+      const key = dismiss.dataset.dismissSlot
+      if (key) ui.dismissedErrors.add(key)
+      api.dismissSlot?.(key)
+      renderGrid()
       return
     }
     const card = event.target.closest('[data-studio-url]')
@@ -688,8 +840,14 @@ export function mountStudioView(api) {
   $('studio-detail-use-ref')?.addEventListener('click', useDetailAsRef)
   $('studio-action-ref')?.addEventListener('click', useDetailAsRef)
 
+  function rawPromptFor(item) {
+    const raw = api.getPromptFor(item) || item?.name || ''
+    const marker = raw.lastIndexOf('【画面内容】')
+    return raw.startsWith('【风格指令') && marker >= 0 ? raw.slice(marker + 6).trim() : raw.trim()
+  }
+
   function applyItemParamsToComposer(item) {
-    api.applyPrompt(api.getPromptFor(item) || item.name || '')
+    api.applyPrompt(rawPromptFor(item))
     if (item.ratio) setSelectValue('free-ratio', item.ratio)
   }
 
@@ -703,20 +861,31 @@ export function mountStudioView(api) {
   async function doRerun(overrides = {}) {
     const item = ui.detailItem
     if (!item) return
-    applyItemParamsToComposer(item)
+    const model = item.model || api.getModel?.() || ''
+    let resolution = overrides.resolution || item.resolution || api.getResolution?.() || 'auto'
     if (overrides.resolution) {
-      const sel = $('free-resolution')
-      if (sel && [...sel.options].some(o => o.value === overrides.resolution)) {
-        setSelectValue('free-resolution', overrides.resolution)
-      } else {
+      if (api.isResolutionSupported && !api.isResolutionSupported(overrides.resolution)) {
+        resolution = 'auto'
         toast('当前模型不支持 4K，按可用档位重跑')
       }
     }
-    if (overrides.styleId !== undefined) setSelectValue('free-style', overrides.styleId)
-    if (overrides.count) setSelectValue('free-image-count', overrides.count)
-    if (overrides.useRef) await api.attachReferenceFromUrl(item.url)
+    let references
+    if (overrides.useRef) {
+      const existing = activeReferencePaths()
+      const added = await api.attachReferenceFromUrl(item.url).catch(() => false)
+      references = existing.map(r => ({ ...r }))
+      void added
+    }
     closeDetail()
-    $('free-form')?.requestSubmit()
+    api.submitTask({
+      typedPrompt: rawPromptFor(item),
+      ratio: item.ratio || $('free-ratio')?.value || '16:9',
+      resolution,
+      model,
+      styleId: overrides.styleId !== undefined ? overrides.styleId : ($('free-style')?.value || ''),
+      count: overrides.count || 1,
+      ...(overrides.useRef ? { references } : {}),
+    })
   }
 
   $('studio-action-rerun')?.addEventListener('click', () => doRerun({ count: 1 }))
@@ -749,17 +918,31 @@ export function mountStudioView(api) {
     if (runBtn) runBtn.disabled = true
     try {
       const nextPrompt = await api.reviseText(
-        api.getPromptFor(item) || item.name || '',
+        rawPromptFor(item),
         instruction,
         item.ratio || '',
         item.url || '',
       )
       if (!nextPrompt) { toast('模型没有返回改写结果', true); return }
       if (applyDirectly) {
-        api.applyPrompt(nextPrompt)
-        if ($('studio-remix-as-ref')?.checked) await api.attachReferenceFromUrl(item.url)
+        let references
+        if ($('studio-remix-as-ref')?.checked) {
+          const beforeSet = new Set(activeReferencePaths())
+          references = activeReferencePaths().map(r => ({ ...r }))
+          await api.attachReferenceFromUrl(item.url).catch(() => false)
+          const added = (api.getReferences() || []).filter(r => !beforeSet.has(r))
+          references.push(...added.map(r => ({ ...r })))
+        }
         closeDetail()
-        $('free-form')?.requestSubmit()
+        api.submitTask({
+          typedPrompt: nextPrompt,
+          ratio: item.ratio || $('free-ratio')?.value || '16:9',
+          resolution: item.resolution || $('free-resolution')?.value || 'auto',
+          model: item.model || api.getModel?.() || '',
+          styleId: $('free-style')?.value || '',
+          count: 1,
+          references,
+        })
       } else {
         const input = $('studio-remix-input')
         if (input) input.value = nextPrompt
@@ -774,15 +957,29 @@ export function mountStudioView(api) {
   }
 
   $('studio-remix-revise-btn')?.addEventListener('click', () => runDetailRevise(false))
-  $('studio-remix-run-btn')?.addEventListener('click', () => {
+  $('studio-remix-run-btn')?.addEventListener('click', async () => {
     if (!ui.detailItem) return
     const text = $('studio-remix-input')?.value.trim() || ''
     if (text.length > 40 || text.includes('\n')) {
-      applyItemParamsToComposer(ui.detailItem)
-      api.applyPrompt(text)
-      if ($('studio-remix-as-ref')?.checked) api.attachReferenceFromUrl(ui.detailItem.url).then(() => $('free-form')?.requestSubmit())
-      else $('free-form')?.requestSubmit()
+      const item = ui.detailItem
+      let references
+      if ($('studio-remix-as-ref')?.checked) {
+        const beforeSet = new Set(activeReferencePaths())
+        references = activeReferencePaths().map(r => ({ ...r }))
+        await api.attachReferenceFromUrl(item.url).catch(() => false)
+        const added = (api.getReferences() || []).filter(r => !beforeSet.has(r))
+        references.push(...added.map(r => ({ ...r })))
+      }
       closeDetail()
+      api.submitTask({
+        typedPrompt: text,
+        ratio: item.ratio || $('free-ratio')?.value || '16:9',
+        resolution: item.resolution || $('free-resolution')?.value || 'auto',
+        model: item.model || api.getModel?.() || '',
+        styleId: $('free-style')?.value || '',
+        count: 1,
+        references,
+      })
       return
     }
     runDetailRevise(true)
@@ -802,10 +999,13 @@ export function mountStudioView(api) {
   document.addEventListener('keydown', event => {
     if (detail.hidden) return
     if (event.key === 'Escape') {
-      if (document.querySelector('.modal.visible, .overlay.visible, .lightbox.visible')) return
+      if (document.querySelector('.modal.visible, .overlay.visible, .lightbox.visible, .prompt-editor.visible, .style-modal-overlay.visible')) return
+      event.preventDefault()
+      event.stopPropagation()
       closeDetail()
       return
     }
+    if (document.querySelector('.modal.visible, .overlay.visible, .lightbox.visible')) return
     const tag = event.target?.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -814,10 +1014,11 @@ export function mountStudioView(api) {
       const next = event.key === 'ArrowRight' ? (idx + 1) % list.length : (idx - 1 + list.length) % list.length
       if (list[next]) { ui.detailItem = list[next]; ui.promptExpanded = false; renderDetail() }
     }
-  })
+  }, true)
 
   $('free-prompt')?.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
+      if (!detail.hidden || document.querySelector('.modal.visible, .overlay.visible, .lightbox.visible, .prompt-editor.visible')) return
       event.preventDefault()
       $('free-form')?.requestSubmit()
     }
@@ -838,5 +1039,21 @@ export function mountStudioView(api) {
   renderRefStrip()
   renderGrid()
 
-  return { renderPills, renderGrid, renderRefStrip, updateGeneratingProgress, isDetailOpen: () => !detail.hidden }
+  return {
+    renderPills, renderGrid, renderRefStrip, updateGeneratingProgress,
+    isDetailOpen: () => !detail.hidden,
+    syncRefState: () => {
+      if (ui.openPopover === 'ref') refreshRefSelectionUI()
+      else renderPills()
+    },
+    syncRefBusy: () => {
+      ui.refBusy = false
+      if (ui.openPopover === 'ref') {
+        renderRefLibrary(false)
+        syncRefPillVisual()
+      } else {
+        renderPills()
+      }
+    },
+  }
 }

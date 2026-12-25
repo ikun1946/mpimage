@@ -30,11 +30,22 @@ const mock = createServer(async (req, res) => {
     }))
     return
   }
-  if (req.method === 'POST' && req.url === '/v1/images/generations') {
-    let raw = ''
-    for await (const chunk of req) raw += chunk
-    const body = JSON.parse(raw || '{}')
-    imageRequests.push(body)
+  if (req.method === 'POST' && (req.url === '/v1/images/generations' || req.url === '/v1/images/edits')) {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const buf = Buffer.concat(chunks)
+    let body = {}
+    let refCount = 0
+    if (req.url === '/v1/images/edits') {
+      refCount = (buf.toString('latin1').match(/name="image"/g) || []).length
+      const promptMatch = /name="prompt"\r\n\r\n([\s\S]*?)\r\n--/.exec(buf.toString('utf8'))
+      body = { prompt: promptMatch?.[1] || '' }
+    } else {
+      body = JSON.parse(buf.toString('utf8') || '{}')
+    }
+    imageRequests.push({ ...body, refCount })
+    const delay = body.prompt?.includes('DELAY_AUDIT') ? 1200 : 0
+    if (delay) await new Promise(r => setTimeout(r, delay))
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ data: [{ b64_json: MOCK_BASE_IMAGE.toString('base64') }], model: body.model }))
     return
@@ -211,7 +222,129 @@ try {
   await new Promise(r => setTimeout(r, 500))
   await shot('05-studio-grid-filled.png')
 
-  // 8. 深色模式切换
+  // 8. 详情页重跑：不覆盖输入框草稿、不重复拼接旧风格前缀
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('.studio-card[data-studio-url]'))`))
+  await evalJs(`(() => {
+    const input = document.querySelector('#free-prompt')
+    input.value = '用户未发送的草稿内容'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('.studio-card[data-studio-url]').click()
+  })()`)
+  await waitForPage(() => evalJs(`!document.querySelector('#studio-detail').hidden`))
+  const beforeDraftRerun = imageRequests.length
+  await evalJs(`document.querySelector('#studio-action-rerun').click(); true`)
+  await waitForPage(async () => imageRequests.length > beforeDraftRerun)
+  const draftAfterRerun = await evalJs(`document.querySelector('#free-prompt').value`)
+  assert.equal(draftAfterRerun, '用户未发送的草稿内容', '详情页重跑不应改写输入框草稿')
+  const lastRerunPrompt = imageRequests.at(-1).prompt || ''
+  assert.ok(lastRerunPrompt.split('【风格指令｜最高优先级】').length <= 2, '详情页重跑不应叠加两层风格前缀')
+  await waitForPage(() => evalJs(`!document.querySelector('.studio-slot-generating')`), 15_000)
+
+  // 9. 参考图弹窗：层级高于顶栏、缩放 1.25 不越界、弹窗内收藏/切参数不空白
+  await evalJs(`document.documentElement.style.setProperty('--ui-zoom', '1.25'); document.querySelector('[data-studio-pop="ref"]').click(); true`)
+  await new Promise(r => setTimeout(r, 250))
+  const refPopLayout = await evalJs(`(() => {
+    const pop = document.querySelector('.studio-ref-popover')
+    const modal = document.querySelector('.studio-ref-modal')
+    const topbar = document.querySelector('.studio-topbar')
+    const rect = pop.getBoundingClientRect()
+    return {
+      open: Boolean(pop),
+      items: pop.querySelectorAll('[data-ref-lib-url]').length,
+      bottomFits: rect.bottom <= window.innerHeight - 4,
+      modalHeightFits: modal.getBoundingClientRect().height <= window.innerHeight,
+      toolbarZ: Number(getComputedStyle(document.querySelector('.studio-toolbar')).zIndex),
+      topbarZ: Number(getComputedStyle(topbar).zIndex),
+    }
+  })()`)
+  assert.ok(refPopLayout.open && refPopLayout.items > 0, '参考图弹窗应正常渲染图库')
+  assert.ok(refPopLayout.bottomFits && refPopLayout.modalHeightFits, `1.25 倍缩放下参考图弹窗不能超出屏幕：${JSON.stringify(refPopLayout)}`)
+  assert.ok(refPopLayout.toolbarZ > refPopLayout.topbarZ, '工具栏层级应高于顶栏')
+
+  // 在弹窗内点收藏，弹窗不能变成空壳
+  await evalJs(`document.querySelector('.studio-ref-like-btn').click(); true`)
+  await new Promise(r => setTimeout(r, 100))
+  assert.ok(await evalJs(`document.querySelectorAll('.studio-ref-popover [data-ref-lib-url]').length > 0`), '弹窗内点收藏后图库不能变空')
+
+  // 弹窗开着时切换比例，弹窗保持展开且高度正常
+  await evalJs(`document.querySelector('[data-studio-pop="ratio"]').click(); document.querySelector('[data-set-ratio="1:1"]').click(); true`)
+  await new Promise(r => setTimeout(r, 100))
+  assert.equal(await evalJs(`Boolean(document.querySelector('.studio-ref-popover'))`), false, '点其它胶囊应正常收起参考图弹窗')
+  await evalJs(`document.querySelector('[data-studio-pop="ref"]').click(); true`)
+  await new Promise(r => setTimeout(r, 150))
+  await evalJs(`document.documentElement.style.setProperty('--ui-zoom', '1')`)
+
+  // 10. 参考图 6 张上限、弹窗勾选真实生效
+  await evalJs(`(async () => {
+    const blobs = []
+    for (let i = 0; i < 8; i++) {
+      const canvas = document.createElement('canvas')
+      canvas.width = 32; canvas.height = 32
+      canvas.getContext('2d').fillStyle = 'rgb(' + (20 + i * 28) + ', ' + (40 + i * 10) + ', 120)'
+      canvas.getContext('2d').fillRect(0, 0, 32, 32)
+      blobs.push(await new Promise(r => canvas.toBlob(r, 'image/png')))
+    }
+    const dt = new DataTransfer()
+    blobs.forEach((b, i) => dt.items.add(new File([b], 'ref-' + i + '.png', { type: 'image/png' })))
+    const input = document.querySelector('#free-ref-file')
+    input.files = dt.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`document.querySelectorAll('.studio-ref-row').length >= 6`), 10_000)
+  await new Promise(r => setTimeout(r, 600))
+  assert.equal(await evalJs(`document.querySelectorAll('.studio-ref-row').length`), 6, '参考图最多只能有 6 张')
+
+  // 取消勾选第 1 张，提交生图时不能带它的 path
+  await evalJs(`document.querySelector('[data-ref-check]').click(); true`)
+  await new Promise(r => setTimeout(r, 100))
+  const reqBeforeChecked = imageRequests.length
+  await evalJs(`(() => {
+    const input = document.querySelector('#free-prompt')
+    input.value = '参考图勾选测试'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('#free-form').requestSubmit()
+    return true
+  })()`)
+  await waitForPage(async () => imageRequests.length > reqBeforeChecked).catch(async err => {
+    console.error('DEBUG status:', await evalJs(`JSON.stringify({ status: document.querySelector('#free-status')?.textContent, toast: document.querySelector('#toast')?.textContent, slots: document.querySelectorAll('.studio-slot-generating').length, prompt: document.querySelector('#free-prompt').value })`))
+    console.error('DEBUG runtimeErrors:', runtimeErrors)
+    throw err
+  })
+  assert.equal(imageRequests.at(-1).refCount, 5, '未勾选的参考图不应传给生图模型')
+  await waitForPage(() => evalJs(`!document.querySelector('.studio-slot-generating')`), 15_000)
+
+  // 11. 生成中仍可增删参考图、提交按钮始终可用
+  await evalJs(`(() => {
+    document.querySelector('#free-form').requestSubmit()
+    return true
+  })()`)
+  await waitForPage(() => evalJs(`Boolean(document.querySelector('.studio-slot-generating'))`))
+  const deleteDuringGen = await evalJs(`(() => {
+    const before = document.querySelectorAll('.studio-ref-row').length
+    document.querySelector('[data-ref-remove="0"]').click()
+    return { before, after: document.querySelectorAll('.studio-ref-row').length, submitDisabled: document.querySelector('#free-submit').disabled }
+  })()`)
+  assert.ok(deleteDuringGen.after < deleteDuringGen.before, '生成中应允许删除参考图')
+  assert.equal(deleteDuringGen.submitDisabled, false, '生成中发送按钮不应被禁用')
+  await evalJs(`document.querySelector('[data-ref-clear-all]').click(); document.querySelector('[data-studio-pop="ref"]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('.studio-slot-generating')`), 15_000)
+
+  // 12. 详情页里打开大图：ESC 只关大图不关详情，再按一次才关详情
+  await evalJs(`document.querySelector('#free-prompt').value = ''; document.querySelector('.studio-card[data-studio-url]').click(); true`)
+  await waitForPage(() => evalJs(`!document.querySelector('#studio-detail').hidden`))
+  await evalJs(`document.querySelector('#studio-detail-preview').click(); true`)
+  await waitForPage(() => evalJs(`document.querySelector('#lightbox').classList.contains('visible')`))
+  await new Promise(r => setTimeout(r, 200))
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`)
+  await new Promise(r => setTimeout(r, 400))
+  assert.equal(await evalJs(`document.querySelector('#lightbox').classList.contains('visible')`), false, '第一次 ESC 应关闭大图')
+  assert.equal(await evalJs(`document.querySelector('#studio-detail').hidden`), false, '关闭大图时详情页不能跟着关掉')
+  await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`)
+  await new Promise(r => setTimeout(r, 100))
+  assert.equal(await evalJs(`document.querySelector('#studio-detail').hidden`), true, '第二次 ESC 应关闭详情页')
+
+  // 13. 深色模式切换
   await evalJs(`document.querySelector('#studio-theme-toggle').click(); true`)
   await new Promise(r => setTimeout(r, 200))
   assert.equal(await evalJs(`document.documentElement.dataset.theme`), 'dark')

@@ -49,7 +49,17 @@
 .studio-main { padding: 14px 16px 48px; }
 .studio-page { display: block !important; padding: 0 !important; max-width: none !important; }
 .studio-free-layout { display: block !important; }
-.studio-form { display: block; }
+/* 清掉老 .free-form 外层卡片底色/内边距与 has-ref 预留高度，杜绝「双层白框」 */
+#panel-free .studio-form.studio-form,
+#panel-free .studio-form.studio-form.has-ref {
+  display: block;
+  padding: 0 !important;
+  margin: 0;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
 
 /* 输入框 */
 .studio-composer-wrap { position: relative; }
@@ -67,19 +77,24 @@
 .studio-composer.input-bar.is-revising .studio-input-main { display: none !important; }
 .studio-composer.input-bar.is-revising .studio-ref-strip { display: none; }
 .studio-composer.input-bar.is-revising .studio-composer-actions { display: none; }
+#panel-free .studio-form .input-main .studio-textarea.textarea,
 #panel-free .free-form .input-main .studio-textarea.textarea,
-.studio-textarea.textarea {
+.studio-form .studio-textarea.textarea {
   display: block; width: 100%;
   min-height: 54px; max-height: 250px !important;
-  padding: 15px 112px 14px 16px;
-  border: none; box-shadow: none; background: transparent;
+  overflow-y: auto;
+  padding: 15px 138px 14px 16px !important;
+  font-size: 14px !important;
+  line-height: 1.65 !important;
+  border: none !important; box-shadow: none !important; background: transparent !important;
   font-size: 14px; line-height: 1.65; color: var(--ink);
   resize: none; outline: none !important;
 }
 .studio-textarea.textarea:focus { box-shadow: none; background: transparent; }
 .studio-composer-actions {
-  position: absolute; top: 10px; right: 10px;
+  position: absolute; top: 10px; right: 10px; z-index: 5;
   display: flex; align-items: center; gap: 6px;
+  background: var(--surface-solid); border-radius: 10px;
 }
 .studio-optimize-btn {
   height: 32px; padding: 0 10px; border-radius: 8px; border: none;
@@ -186,14 +201,29 @@
 .studio-ref-tab.active::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); border-radius: 2px;
 }
-.studio-ref-masonry { flex: 1; overflow-y: auto; padding: 14px 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 10px; }
+.studio-ref-masonry {
+  flex: 1 1 0; min-height: 0; overflow-y: auto;
+  padding: 14px 16px; display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  align-content: start; gap: 10px;
+}
+.studio-ref-loadmore {
+  grid-column: 1 / -1; padding: 10px 0 4px; text-align: center;
+  font-size: 12px; color: var(--ink-faint);
+}
+.studio-ref-upload-inline {
+  grid-column: 1 / -1; padding: 8px 10px; border-radius: 8px;
+  background: var(--moss-tint); color: var(--moss); font-size: 12.5px; text-align: center;
+}
 .studio-ref-lib-item {
-  position: relative; aspect-ratio: 16 / 11; border-radius: 9px; overflow: hidden;
+  position: relative; height: 110px; min-height: 110px; border-radius: 9px; overflow: hidden;
   cursor: pointer; border: 2px solid transparent; background: var(--surface-subtle);
 }
-.studio-ref-lib-item img { width: 100%; height: 100%; display: block; object-fit: cover; transition: transform 0.2s ease; }
+.studio-ref-lib-item img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; transition: transform 0.2s ease; }
 .studio-ref-lib-item:hover img { transform: scale(1.03); }
 .studio-ref-lib-item.picked { border-color: var(--accent); }
+.studio-ref-lib-item.pending { opacity: 0.65; pointer-events: none; }
 .studio-ref-picked-tag {
   position: absolute; left: 8px; bottom: 8px; background: var(--accent); color: #fffaf5;
   font-size: 11px; padding: 3px 8px; border-radius: 999px;
@@ -249,7 +279,7 @@
 
 /* 参数胶囊栏 */
 .studio-toolbar {
-  position: relative; z-index: 35;
+  position: relative; z-index: 45;
   margin-top: 8px;
   display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
 }

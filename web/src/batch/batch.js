@@ -703,7 +703,6 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       }
 
       scheduleStyleSync()
-      scheduleProjectSync()
     }
 
     // 风格库同步到后端：去抖后发送，避免频繁请求
@@ -2726,15 +2725,20 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     }
 
     /** 带 data-ratio-select 的下拉统一从这里渲染；free-ratio 保留用户上次的选择 */
-    /** 输入条按内容长高，超过 180px 后内部滚动 */
+    /** 输入条按内容长高，超过 250px 后内部滚动 */
     function resizeFreePrompt() {
       const input = dom.freePrompt
       if (!input) return
-      // 改写面板展开时输入区是 display:none，scrollHeight 为 0；
-      // 这时写高度会把输入框压没，等它重新可见再算。
-      if (!input.offsetParent) return
+      // 注意不能用 input.offsetParent 判断可见性：新布局的 .input-main 用了 display: contents，
+      // 浏览器会把它算成 null 导致函数直接 return、输入框永远不撑高。
+      // 只在「AI 改写面板展开、输入区被显式隐藏」时才跳过测量。
+      if (dom.freePromptShell?.classList.contains('is-revising') || dom.freePrompt.hidden || dom.freePrompt.style.display === 'none') return
+      if (input.getClientRects().length === 0) return
+      const prevOverflow = input.style.overflowY
+      input.style.overflowY = 'hidden'
       input.style.height = 'auto'
-      input.style.height = `${Math.min(input.scrollHeight, 180)}px`
+      input.style.height = `${Math.min(Math.max(input.scrollHeight, 54), 250)}px`
+      input.style.overflowY = input.scrollHeight > 250 ? 'auto' : prevOverflow || 'hidden'
     }
 
     /** 生成中的发送键：图标换成转圈，文案交给 aria-label */
@@ -2849,6 +2853,13 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         '【画面内容】',
         text,
       ].join('\n')
+    }
+
+    function stripStylePrefix(text) {
+      const raw = String(text || '').trim()
+      const marker = raw.lastIndexOf('【画面内容】')
+      if (raw.startsWith('【风格指令') && marker >= 0) return raw.slice(marker + 6).trim()
+      return raw
     }
 
     /* ===== 自由创作风格弹窗 ===== */
@@ -3858,9 +3869,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       dom.freePromptOptimize.setAttribute('aria-busy', 'true')
       const busy = startAiBusy(dom.freePromptShell, { pool: 'optimize', action: '优化' })
       try {
-        // 参考图还没传完就先等它：优化要带着这次上传的图一起送模型
-        if (freeRefUploadTask) {
-          await freeRefUploadTask.catch(() => {})
+        // 参考图还没传完就先等整个上传队列：优化要带着这次上传的图一起送模型
+        if (freeRefUploadPending > 0) {
+          await freeRefUploadChain.catch(() => {})
           current = dom.freePrompt.value.trim()
           if (!current) {
             showToast('先写一点画面描述，AI 才能帮你扩写')
@@ -4661,6 +4672,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     /* ===== 自由创作的参考图：可多张，粘贴 / 拖入追加，不占按钮位 ===== */
 
     const FREE_REF_LIMIT = 6
+    const freeRefDisabledPaths = new Set()
     /** 依次倾斜，避免排开时角度一样显得死板 */
     const FREE_REF_TILTS = ['-7deg', '4deg', '-3deg', '6deg', '-4deg', '3deg']
 
@@ -4701,50 +4713,51 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         })
         .join('')
 
-      // 生成中不能让删图把状态改乱
-      const busy = state.freeBusy || state.processing || state.freeRefUploading
+      const busy = state.processing
       stack.querySelectorAll('.free-ref-delete').forEach(button => {
         button.disabled = busy
       })
     }
 
-    /** 校验 → 交给 runFreeReferenceUpload；在途的那一次记在 freeRefUploadTask 上 */
-    async function attachFreeReference(file) {
-      if (!file) return
-      if (state.freeBusy) {
-        showToast('正在生成中，稍后再加参考图', true)
-        return
-      }
-      if (state.freeReferences.length >= FREE_REF_LIMIT) {
-        showToast(`参考图最多 ${FREE_REF_LIMIT} 张`, true)
-        return
-      }
-      if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
-        showToast('参考图仅支持 PNG / JPEG / WebP', true)
-        return
-      }
-      if (file.size > 8 * 1024 * 1024) {
-        showToast('单张参考图不能超过 8 MB', true)
-        return
-      }
-      if (state.freeRefUploading) return
+    let freeRefUploadChain = Promise.resolve()
+    let freeRefUploadPending = 0
 
+    function enqueueFreeReferenceUpload(file) {
       freeRefUploadFailed = ''
-      const task = runFreeReferenceUpload(file)
+      freeRefUploadPending += 1
+      state.freeRefUploading = true
+      renderFreeReferences()
+      studioView?.syncRefBusy()
+      const task = freeRefUploadChain.then(() => runFreeReferenceUploadDirect(file))
+      freeRefUploadChain = task.catch(() => {})
       freeRefUploadTask = task
-      try {
-        await task
-      } finally {
+      void task.then(() => {
+        freeRefUploadPending -= 1
+        state.freeRefUploading = freeRefUploadPending > 0
+        renderFreeReferences()
+        studioView?.syncRefBusy()
+      }, () => {
+        freeRefUploadPending -= 1
+        state.freeRefUploading = freeRefUploadPending > 0
+        renderFreeReferences()
+        studioView?.syncRefBusy()
+      }).finally(() => {
         if (freeRefUploadTask === task) freeRefUploadTask = null
-      }
+      }).catch(() => {})
+      return task
     }
 
-    /** 真正的上传流程：失败时记下原因，优化据此拒绝发起 */
-    async function runFreeReferenceUpload(file) {
-      return runFreeReferenceUploadDirect(file)
+    /** 校验 → 交给队列上传；支持多张并发入队，不阻塞生成 */
+    async function attachFreeReference(file) {
+      if (!file) return false
+      return enqueueFreeReferenceUpload(file)
     }
 
     async function runFreeReferenceUploadDirect(file) {
+      if (state.freeReferences.length >= FREE_REF_LIMIT) {
+        showToast(`参考图最多 ${FREE_REF_LIMIT} 张`, true)
+        return false
+      }
       if (!file || !/^image\/(png|jpeg|webp)$/i.test(file.type)) {
         showToast('参考图仅支持 PNG / JPEG / WebP', true)
         return false
@@ -4753,32 +4766,35 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         showToast('单张参考图不能超过 8 MB', true)
         return false
       }
-      state.freeRefUploading = true
-      renderFreeReferences()
       try {
         const dataUrl = await readFileAsDataUrl(file)
         const result = await uploadReferenceImage({ name: '自由创作', dataUrl })
         if (!result?.path) throw new Error('上传接口没有返回图片路径')
+        if (state.freeReferences.length >= FREE_REF_LIMIT) {
+          showToast(`参考图最多 ${FREE_REF_LIMIT} 张`, true)
+          return false
+        }
+        if (state.freeReferences.some(ref => ref.path === result.path)) {
+          showToast('这张参考图已经在列表里了')
+          return true
+        }
         state.freeReferences.push({
           path: result.path,
           url: result.url || '',
           name: file.name || `参考图 ${state.freeReferences.length + 1}`,
         })
         persistSoon()
+        studioView?.syncRefState()
         showToast(`参考图已添加（${state.freeReferences.length} 张）`)
         return true
       } catch (error) {
         freeRefUploadFailed = error.message || '参考图上传失败'
         showToast(freeRefUploadFailed, true)
         return false
-      } finally {
-        state.freeRefUploading = false
-        renderFreeReferences()
       }
     }
 
     function removeFreeReference(index, { silent = false } = {}) {
-      if (state.freeBusy) return
       if (!Number.isInteger(index) || !state.freeReferences[index]) return
       // 用户已经改了参考图集合，上一次上传失败不再挡后续优化
       freeRefUploadFailed = ''
@@ -4786,6 +4802,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       state.freeReferences.splice(index, 1)
       persistSoon()
       renderFreeReferences()
+      studioView?.syncRefState()
       // 删除按钮现在一直摆在图上，误删的概率变高，给一个撤销的退路
       if (silent) return
       showToast('参考图已移除', false, {
@@ -4793,11 +4810,12 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         onClick: () => {
           // 放回原来的位置：参考图的顺序会原样发给上游（referencePaths），
           // 插到末尾会改变「图1、图2」的对应关系，所以这里必须按原索引插回。
-          if (!state.freeReferences.includes(removed)) {
-            state.freeReferences.splice(index, 0, removed)
+          if (!state.freeReferences.includes(removed) && !state.freeReferences.some(ref => ref.path === removed.path) && state.freeReferences.length < FREE_REF_LIMIT) {
+            state.freeReferences.splice(Math.min(index, state.freeReferences.length), 0, removed)
           }
           persistSoon()
           renderFreeReferences()
+          studioView?.syncRefState()
         },
       })
     }
@@ -5116,18 +5134,12 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
     async function generateFreeImage(event) {
       event.preventDefault()
-      const references = state.freeReferences.map(r => ({ ...r }))
+      const references = state.freeReferences.filter(r => !freeRefDisabledPaths.has(r.path)).map(r => ({ ...r }))
       const typed = dom.freePrompt.value.trim()
       const typedPrompt = typed || (references.length ? '以参考图为基础生成画面，保持参考图的主体与构图' : '')
       if (!typedPrompt) {
         dom.freePrompt.focus()
         dom.freeStatus.textContent = '请先写下画面描述，或粘贴一张参考图'
-        return
-      }
-      const prompt = composeFreePrompt(typedPrompt, selectedFreeStyle())
-      const promptLimit = Number(serverConfig?.maxPromptLength) || 12000
-      if (prompt.length > promptLimit) {
-        dom.freeStatus.textContent = `画面描述加风格描述超过 ${promptLimit} 字，请精简后再生成`
         return
       }
       const imageCount = (() => {
@@ -5138,14 +5150,42 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       const resolutionValue = normalizeResolution(dom.freeResolution?.value || state.freeResolution)
       const modelValue = dom.freeModel?.value || ''
       const backgroundValue = backgroundSupported(modelValue) ? normalizeBackground(dom.freeBackground?.value || state.freeBackground) : undefined
+      const ok = submitStudioJobs({ typedPrompt, ratioValue, resolutionValue, modelValue, backgroundValue, styleId: state.freeStyleId, imageCount, references })
+      if (!ok) {
+        const promptLimit = Number(serverConfig?.maxPromptLength) || 12000
+        dom.freeStatus.textContent = `画面描述加风格描述超过 ${promptLimit} 字，请精简后再生成`
+      }
+    }
+
+    function submitStudioJobs({ typedPrompt, ratioValue, resolutionValue, modelValue, backgroundValue, styleId, imageCount = 1, references = [] }) {
+      const style = styleId !== undefined
+        ? (state.freeStyles.find(s => s.id === styleId) || null)
+        : selectedFreeStyle()
+      const cleanPrompt = stripStylePrefix(typedPrompt)
+      const prompt = composeFreePrompt(cleanPrompt, style)
+      const promptLimit = Number(serverConfig?.maxPromptLength) || 12000
+      if (prompt.length > promptLimit) {
+        showToast(`画面描述加风格描述超过 ${promptLimit} 字，请精简后再生成`, true)
+        return false
+      }
+      const count = Math.min(4, Math.max(1, Math.floor(Number(imageCount) || 1)))
+      const resolvedRatio = ratioValue || dom.freeRatio.value || state.freeRatio || '16:9'
+      const resolvedResolution = normalizeResolution(resolutionValue || state.freeResolution || 'auto')
+      const resolvedModel = modelValue !== undefined ? modelValue : (dom.freeModel?.value || '')
+      const resolvedBg = backgroundValue !== undefined
+        ? backgroundValue
+        : (backgroundSupported(resolvedModel) ? normalizeBackground(state.freeBackground) : undefined)
       const batchId = (crypto.randomUUID && crypto.randomUUID()) || `batch-${Date.now()}-${++freeJobsSeq}`
-      const batchSeq = Date.now() + freeJobsSeq * 0.001
-      for (let i = 0; i < imageCount; i++) {
+      freeJobsSeq += 1
+      const lastBatchSeq = freeSlots.reduce((max, s) => Math.max(max, Number(s.batchSeq) || 0), 0)
+      const batchSeq = Math.max(Date.now() * 1000 + (freeJobsSeq % 1000), lastBatchSeq + 1)
+      for (let i = 0; i < count; i++) {
         const jobId = (crypto.randomUUID && crypto.randomUUID()) || `${batchId}-${i}`
         const slot = {
           key: jobId, jobId, batchId, batchSeq, index: i,
           status: 'generating', progress: 5, stageLabel: '正在理解画面',
-          ratio: ratioValue, typedPrompt, prompt, model: modelValue, resolution: resolutionValue, startedAt: Date.now(),
+          ratio: resolvedRatio, typedPrompt: cleanPrompt, prompt, model: resolvedModel, resolution: resolvedResolution, startedAt: Date.now(),
+          references,
         }
         freeSlots.push(slot)
       }
@@ -5155,8 +5195,9 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       renderTopConcurrencyStatus()
       studioView?.renderGrid()
       for (const slot of freeSlots.filter(s => s.batchId === batchId)) {
-        launchSingleStudioJob(slot, { prompt, typedPrompt, ratioValue, resolutionValue, modelValue, backgroundValue, references })
+        launchSingleStudioJob(slot, { prompt: slot.prompt, typedPrompt: slot.typedPrompt, ratioValue: resolvedRatio, resolutionValue: resolvedResolution, modelValue: resolvedModel, backgroundValue: resolvedBg, references })
       }
+      return true
     }
 
     function sortStudioSlots() {
@@ -5188,7 +5229,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         })
         const img = Array.isArray(result?.images) && result.images.length ? result.images[0] : (result?.imageUrl ? result : null)
         if (!img?.imageUrl) throw new Error('接口没有返回图片地址')
-        finishStudioSlotSuccess(slot, img, { typedPrompt, prompt, ratioValue, modelValue, resolutionValue })
+        finishStudioSlotSuccess(slot, img, { typedPrompt, prompt, ratioValue, modelValue, resolutionValue, references })
       } catch (error) {
         let jobState = null
         if (pageUnloading || /aborted|Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || ''))) {
@@ -5223,6 +5264,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         prompt: img.prompt || ctx.prompt || ctx.typedPrompt, promptRaw: ctx.typedPrompt,
         model: img.model || ctx.modelValue, createdAt: Date.now() + slot.index, resolution: ctx.resolutionValue,
       }
+      if (ctx.references) item.referencePaths = ctx.references.map(r => r.path)
       slot.status = 'done'
       slot.item = item
       freeCollageItems = [item, ...freeCollageItems.filter(e => e.url !== item.url)]
@@ -5258,10 +5300,16 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         for (let attempt = 0; attempt < 120; attempt++) {
           await new Promise(r => setTimeout(r, 1800))
           const data = await fetch(`/api/images/jobs/${encodeURIComponent(slot.jobId)}`, { credentials: 'include' }).then(r => r.json()).catch(() => null)
-          if (!data || data.status === 'running') continue
+          if (!data || data.status === 'running') {
+            const serverElapsed = Number(data?.elapsedMs)
+            if (Number.isFinite(serverElapsed) && serverElapsed > 0 && slot.status === 'generating') {
+              slot.progress = Math.max(slot.progress || 0, estimatedSlotProgress(serverElapsed))
+            }
+            continue
+          }
           if (data.status === 'done') {
             const img = data.results?.[0] || data.result
-            if (img?.imageUrl) finishStudioSlotSuccess(slot, img, ctx)
+            if (img?.imageUrl) finishStudioSlotSuccess(slot, img, { ...ctx, references: slot.references || [] })
             return
           }
           throw new Error(data.error?.message || '生成失败')
@@ -5308,6 +5356,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           jobId: s.jobId, batchId: s.batchId, batchSeq: s.batchSeq, index: s.index,
           ratio: s.ratio, typedPrompt: s.typedPrompt || '', prompt: s.prompt || '', model: s.model || '',
           resolution: s.resolution || 'auto', startedAt: s.startedAt || Date.now(),
+          references: Array.isArray(s.references) ? s.references : [],
         }))
         if (running.length) localStorage.setItem(key, JSON.stringify(running))
         else localStorage.removeItem(key)
@@ -5328,12 +5377,21 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           status: 'generating', progress: estimatedSlotProgress(Date.now() - (saved.startedAt || Date.now())),
           stageLabel: '后台仍在生成', ratio: saved.ratio || '16:9',
           typedPrompt: saved.typedPrompt || '', prompt: saved.prompt || '', model: saved.model || '', resolution: saved.resolution || 'auto',
+          references: Array.isArray(saved.references) ? saved.references : [],
           startedAt: saved.startedAt || Date.now(),
         }
         freeSlots.push(slot)
-        pollSingleStudioJob(slot, { prompt: slot.prompt || slot.typedPrompt, typedPrompt: slot.typedPrompt, ratioValue: slot.ratio, modelValue: slot.model, resolutionValue: slot.resolution })
+        const pollTimer = window.setInterval(() => {
+          if (slot.status !== 'generating') { window.clearInterval(pollTimer); return }
+          slot.progress = estimatedSlotProgress(Date.now() - slot.startedAt)
+          studioView?.updateGeneratingProgress?.()
+          renderTopConcurrencyStatus()
+        }, 700)
+        slot._timer = pollTimer
+        pollSingleStudioJob(slot, { prompt: slot.prompt || slot.typedPrompt, typedPrompt: slot.typedPrompt, ratioValue: slot.ratio, modelValue: slot.model, resolutionValue: slot.resolution, references: slot.references })
       }
       sortStudioSlots()
+      rememberStudioSlots()
       renderTopConcurrencyStatus()
       studioView?.renderGrid()
     }
@@ -5367,6 +5425,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         createdAt: Number(entry.createdAt) || 0,
         batchId: typeof entry.batchId === 'string' ? entry.batchId : '',
         prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
+        promptRaw: stripStylePrefix(entry.prompt || ''),
         model: typeof entry.model === 'string' ? entry.model : '',
       }
     }
@@ -5895,6 +5954,10 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     /** 拖进来的生成图没有参考图路径：取回文件再走既有的上传与校验链路 */
     async function attachFreeReferenceFromUrl(url) {
       if (!url) return false
+      if (state.freeReferences.length >= FREE_REF_LIMIT) {
+        showToast(`参考图最多 ${FREE_REF_LIMIT} 张`, true)
+        return false
+      }
       try {
         const response = await fetch(url, { credentials: 'include' })
         if (!response.ok) throw new Error('读取这张图失败，请重试')
@@ -5902,7 +5965,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         const extension = getImageExtension(url) || 'png'
         const type = blob.type || (extension === 'jpg' ? 'image/jpeg' : `image/${extension}`)
         const file = new File([blob], `参考图-${timestamp()}.${extension}`, { type })
-        return await runFreeReferenceUploadDirect(file)
+        return await attachFreeReference(file)
       } catch (error) {
         showToast(error?.message || '添加参考图失败', true)
         return false
@@ -6282,14 +6345,10 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
           event.shiftKey ||
           event.altKey
         ) return
-        event.preventDefault()
         persist()
-        const href = event.currentTarget.href
-        void saveCurrentProject()
-          .catch(() => {})
-          .finally(() => {
-            window.location.href = href
-          })
+      })
+      document.getElementById('tab-gallery')?.addEventListener('click', () => {
+        persist()
       })
 
       // 自由创作风格：编辑当前风格、弹窗保存/删除/关闭
@@ -6445,10 +6504,8 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
 
         dom.freeRefFile.addEventListener('change', async () => {
           const files = dom.freeRefFile.files ? Array.from(dom.freeRefFile.files) : []
-          // 多选时按顺序逐张上传（避开正在上传的互斥锁，保证不丢图）
-          for (const file of files) {
-            await runFreeReferenceUploadDirect(file)
-          }
+          dom.freeRefFile.value = ''
+          for (const file of files) void attachFreeReference(file)
         })
 
         // 输入条左侧「+」：等同于点参考图上传
@@ -6915,28 +6972,39 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         openEditStyle: id => openFreeStyleModal(id),
         getReferences: () => state.freeReferences,
         referenceUrl: ref => freeReferenceUrl(ref),
+        setReferenceDisabled: (path, disabled) => {
+          if (disabled) freeRefDisabledPaths.add(path)
+          else freeRefDisabledPaths.delete(path)
+        },
         removeReference: index => {
           removeFreeReference(index, { silent: true })
           studioView?.renderRefStrip()
-          studioView?.renderPills()
+          studioView?.syncRefState()
         },
         clearReferences: () => {
           while (state.freeReferences.length) removeFreeReference(0, { silent: true })
           studioView?.renderRefStrip()
-          studioView?.renderPills()
+          studioView?.syncRefState()
         },
         uploadReferenceFiles: async files => {
-          for (const file of files) await runFreeReferenceUploadDirect(file)
+          await Promise.all(Array.from(files || []).map(file => attachFreeReference(file)))
           studioView?.renderRefStrip()
-          studioView?.renderPills()
+          studioView?.syncRefState()
         },
         attachLibraryReference: async (url, name) => {
-          const ok = await attachFreeReferenceFromUrl(url)
-          if (ok && name && state.freeReferences.length) {
-            state.freeReferences[state.freeReferences.length - 1].name = name
+          if (state.freeReferences.length >= FREE_REF_LIMIT) {
+            showToast(`参考图最多 ${FREE_REF_LIMIT} 张`, true)
+            return false
           }
+          const response = await fetch(url, { credentials: 'include' }).catch(() => null)
+          if (!response?.ok) { showToast('读取这张图失败，请重试', true); return false }
+          const blob = await response.blob()
+          const extension = getImageExtension(url) || 'png'
+          const type = blob.type || (extension === 'jpg' ? 'image/jpeg' : `image/${extension}`)
+          const file = new File([blob], name || `参考图-${timestamp()}.${extension}`, { type })
+          const ok = await attachFreeReference(file)
           studioView?.renderRefStrip()
-          studioView?.renderPills()
+          studioView?.syncRefState()
           return ok
         },
         openRevise: () => {
@@ -6951,6 +7019,29 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
         isBusy: () => freeJobs.length > 0,
         getSlots: () => freeSlots,
         applyPrompt: text => applyFreePrompt(text),
+        getModel: () => dom.freeModel?.value || '',
+        getResolution: () => dom.freeResolution?.value || state.freeResolution || 'auto',
+        isResolutionSupported: value => {
+          const sel = dom.freeResolution
+          return Boolean(sel && [...sel.options].some(o => o.value === value))
+        },
+        submitTask: overrides => submitStudioJobs({
+          typedPrompt: overrides.typedPrompt || '',
+          ratioValue: overrides.ratio || dom.freeRatio.value,
+          resolutionValue: overrides.resolution || state.freeResolution,
+          modelValue: overrides.model ?? dom.freeModel?.value,
+          backgroundValue: overrides.background,
+          styleId: overrides.styleId !== undefined ? overrides.styleId : state.freeStyleId,
+          imageCount: overrides.count || 1,
+          references: overrides.references !== undefined
+            ? overrides.references
+            : (state.freeReferences || []).filter(r => !freeRefDisabledPaths.has(r.path)).map(r => ({ ...r })),
+        }),
+        dismissSlot: key => {
+          freeSlots = freeSlots.filter(s => s.key !== key)
+          rememberStudioSlots()
+          studioView?.renderGrid()
+        },
         attachReferenceFromUrl: url => attachFreeReferenceFromUrl(url),
         previewUrl: (url, name) => openLightbox(url, name || '自由创作'),
         download: (url, name) => {
@@ -7000,7 +7091,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
       void loadFreeCollage()
       // 刷新前若有正在生成的图片（支持多个并发任务），自动接回进度与结果
       resumeStudioJobsOnBoot()
-      resumePendingJobIfAny()
+      try { clearPendingJob() } catch {}
 
       // 先加载项目，再决定风格库用项目的还是全局模板的
 
