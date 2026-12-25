@@ -8,6 +8,7 @@ const IMAGE_TITLE_MAX_LATIN = 16
 /** 标题只是锦上添花，不能拖住生图结果；超时就退回提示词里的关键信息 */
 const TITLE_TIMEOUT_MS = 12_000
 const TITLE_PROMPT_LIMIT = 6_000
+const TITLE_REASONING_BUDGET = 1024
 
 export interface ImageTitleOptions {
   baseUrl: string
@@ -18,15 +19,15 @@ export interface ImageTitleOptions {
 const TITLE_SYSTEM_PROMPT = [
   '你是画境的画面命名助手。通读用户给的生图提示词，为这张图起一个中文短名。',
   '',
-  '起名方法：先找画面最显眼的主体，再找最能区分画面的动作、道具、服饰、场景或时间；',
-  '从整段内容中提炼并重新组合，写成 2 到 8 个汉字。',
+  '起名方法：第一步找出画面的核心主体（道具/武器/载具/人物/动物/场景的名字）；',
+  '第二步在主体名前后加一个简短限定（材质、颜色、数量、状态、动作或场景），组合成 2 到 8 个汉字。',
   '',
-  '参考样例：古风少女执剑、江南园林仕女、月下白鹿、雪夜归舟、修仙男装二视图、',
-  '蜀山剑客、青瓷茶席、竹林抚琴、雨夜古巷、灯下读信。',
+  '参考样例：折叠工兵铲、哑光黑战术刀、改装越野车、古风少女执剑、江南园林仕女、月下白鹿、',
+  '雪夜归舟、修仙男装二视图、青瓷茶席、雨夜古巷。',
   '',
   '硬性要求：',
   '1. 只写名字本身，不要标点、引号、书名号、解释、编号、语气词。',
-  '2. 必须重新概括，不能直接截取提示词开头或中间的连续片段充当标题。',
+  '2. 主体名称必须准确直白：道具、武器、载具等本体词（如「工兵铲」「折叠椅」「越野车」）直接沿用本名即可，绝不能把工兵铲刻意改成铁锹或铲具。不要直接截取「一位/一把/3D国漫写实CG」等开头套话。',
   '3. 不要用「一位」「一个」「一名」「这幅」「这张」「画面」「图中」开头。',
   '4. 不要写纯风格词（高清、超清、写实、电影感、唯美、高级感、壁纸、插画）。',
   '5. 名字要具体：宁可写「竹筏渔火」，也不要写「美丽夜景」。',
@@ -36,12 +37,12 @@ const TITLE_SYSTEM_PROMPT = [
   '9. 设计稿写清对象与视图，如「修仙男装二视图」；改图写清调整对象，如「面部调整」。',
   '10. 中文标题控制在 2 到 8 个字；纯英文提示词最多 16 个英文字符。',
   '11. 提示词可能包含正向提示词、负面词、参数或栏目字段；只依据正向可见画面命名，忽略负面清单、尺寸参数和文档模板。',
+  '12. 局部修饰特征（如锯齿、划痕、铰链、螺纹）不能取代整体主体充当名字（工兵铲不能起名叫「短锯齿」）。',
 ].join('\n')
 
 const TITLE_REPAIR_PROMPT = [
-  '上一个名字不合格：它截取了提示词原文，或者是文档栏目、风格词、未完成短语、操作说明。',
-  '请重新通读完整提示词，提炼核心主体，再补充动作、道具、服饰、场景或时间中的一项关键信息。',
-  '不能照抄提示词开头的几个字，必须概括成 2 到 8 个汉字。',
+  '上一个名字不合格：它是文档栏目、纯风格词、局部细节碎片或操作说明，没写出整体主体。',
+  '请直接写出画面核心主体的本名（如「工兵铲」「越野车」），可带一个简短限定，总共 2 到 8 个汉字。',
   '只输出这个名字，不要任何解释、编号或标点。',
 ].join('\n')
 
@@ -458,6 +459,81 @@ function instructionFallbackTitle(prompt: string, includeDefault = true): string
   return best?.title || (includeDefault ? '内容调整' : '')
 }
 
+/** 常见实体名词后缀：用来从长修饰短语里识别真正的「主体本体」，而不是切到后面的材质/纹理词 */
+const ENTITY_NOUN_ENDINGS = [
+  '工兵铲', '折叠铲', '铁铲', '铁锹', '铲子', '折叠椅', '折叠桌', '行军床', '手电筒', '登山包',
+  '汽油桶', '油桶', '对讲机', '望远镜', '越野车', '摩托车', '吉普车', '轿车', '卡车', '自行车',
+  '冲锋枪', '步枪', '手枪', '狙击枪', '霰弹枪', '机关枪', '加特林', '左轮手枪', '左轮', '手榴弹',
+  '匕首', '军刀', '砍刀', '战术刀', '太刀', '武士刀', '唐刀', '横刀', '长刀', '短刀', '大刀', '菜刀',
+  '长剑', '短剑', '宝剑', '古剑', '巨剑', '长枪', '长矛', '战斧', '短斧', '斧头', '开山刀', '蝴蝶刀',
+  '弓弩', '盾牌', '防弹衣', '头盔', '防毒面具', '护目镜', '无人机', '摄像机', '三脚架', '发电机',
+  '油锯', '电钻', '铁锤', '扳手', '螺丝刀', '锄头', '镰刀', '锯子', '打火机', '指南针', '急救包',
+  '医疗箱', '水壶', '保温杯', '背包', '手提箱', '密码箱', '行李箱', '木箱', '水桶', '电池',
+  '收音机', '手表', '怀表', '笔记本', '长鞭', '拳套', '双截棍', '灯笼', '茶壶', '茶杯', '酒瓶',
+  '手机', '电脑', '耳机', '音箱', '相机', '机器人', '机甲', '面具', '手办', '玩偶',
+  '鹿', '鹤', '猫', '犬', '狗', '狼', '虎', '狮', '熊', '狐', '龙', '蛇', '鹰', '鸟', '马', '鱼',
+]
+
+/**
+ * 从提示词开头第一句里识别核心主体本体：
+ * 剥掉风格/资产栏目头、量词、材质与尺寸括号后，找带本体名词后缀的中心词。
+ * 例：「3D国漫写实CG道具资产设定图，…单把展开锁定态战术折叠工兵铲（总长约60厘米…）」→「折叠工兵铲」
+ */
+export function extractCoreEntityName(source: string): string {
+  const raw = String(source || '')
+  // 去掉【栏目】、【风格指令】等括号块，以及（60厘米…）尺寸参数
+  const noBlocks = raw
+    .replace(/【[^】\r\n]*】/g, ' ')
+    .replace(/（[^）\r\n]{0,80}）/g, ' ')
+    .replace(/\([^)\r\n]{0,80}\)/g, ' ')
+  const firstLine = (noBlocks.split(/\r?\n/).find(line => line.trim()) || '').trim()
+  if (!firstLine) return ''
+
+  // 切掉明确的是非主体栏目段（「XX设定图」「XX提示词」之后的逗号段才是真正画面）
+  const segments = firstLine.split(/[，,。；;：:]/).map(s => s.trim()).filter(Boolean)
+  const candidates = segments.filter(seg =>
+    !/^(?:3D|CG|国漫|写实|电影级|超清|高清|道具|武器|装备|载具|物品|角色|人物|场景|单体)?.*(?:资产设定图|设定图|设计图|提示词|参考图)$/i.test(seg) &&
+    !/^(?:画面|整体|背景|材质|风格|画质|光影|光线|构图|视角|比例|分辨率)/.test(seg),
+  )
+
+  for (const seg of candidates) {
+    const cleanSeg = seg
+      .replace(/^(?:请|帮我|给我|绘制|生成|画|设计|制作|创作|呈现|展示)(?:一张|一幅|一套|一个|一把|一只)?/, '')
+      .replace(/^(?:画面主体是|画面主体为|主体是|主体为|核心主体是|一把|一柄|单把|一只|一件|一辆|一台|一架|一枚|一个)+/, '')
+    // 优先匹配带常见后缀的名词尾段（去「的」后取后半）
+    const afterDe = cleanSeg.split('的').pop() || cleanSeg
+    for (const ending of ENTITY_NOUN_ENDINGS) {
+      const idx = afterDe.lastIndexOf(ending)
+      if (idx < 0) continue
+      let head = afterDe.slice(0, idx + ending.length)
+      // 从右往左砍掉前面的材质、颜色、状态定语，保留最后 2～4 个字的限定
+      head = head
+        .replace(/^(?:3D国漫写实CG|3DCG|国漫写实CG|3D|CG)?(?:道具|武器|装备|载具|物品|资产)?(?:资产)?(?:设定图|设计图|设定)?/, '')
+        .replace(/^(?:哑光|磨砂|拉丝|做旧|生锈|锈蚀|反光|透明|半透明|发光|金属|塑料|木质|铁|钢|铜|铝|钛合金|碳纤维)+/, '')
+        .replace(/^(?:展开锁定态|锁定态|展开|折叠态|折叠式|折叠|收缩态|可折叠)+/, '折叠')
+        .replace(/^(?:深|浅|暗|亮|纯|哑光)?(?:黑|白|灰|红|蓝|绿|黄|金|银|棕|褐|紫|青|粉)(?:色)?(?:的)?/, '')
+        .replace(/^(?:战术|军用|民用|户外|便携|多功能|硬派|实用|复古|现代|未来|科幻|经典|单兵|求生|随身|原装|改装)+/, '')
+      // 循环去修饰直到不再缩短
+      for (let guard = 0; guard < 3; guard += 1) {
+        const prev = head
+        head = head.replace(/^(?:战术|军用|折叠|哑光|黑色|白色|银色|金色|硬派|越野|折叠式|折叠)+/, match =>
+          match.includes('折叠') ? '折叠' : '',
+        )
+        if (head === prev) break
+      }
+      const compact = cleanImageTitle(head)
+      if ([...compact].length >= 2 && [...compact].length <= 6) {
+        const ok = isUsableImageTitle(compact, source, { allowPromptPrefix: true })
+        if (ok) return compact
+      }
+      const shortHead = compactHead(cleanImageTitle(head), 5)
+      if (isUsableImageTitle(shortHead, source, { allowPromptPrefix: true })) return shortHead
+      if (isUsableImageTitle(ending, source, { allowPromptPrefix: true })) return ending
+    }
+  }
+  return ''
+}
+
 /** 剥掉套话与量词，长修饰语只留中心词：「月下的白鹿」→「月下白鹿」 */
 function normalizeSubject(raw: string): string {
   let body = raw
@@ -539,6 +615,7 @@ export function fallbackImageTitle(prompt: string): string {
   const designView = designViewTitle(normalizedSource)
   if (designView) return designView
 
+
   const cleanedClauses = normalizedSource
     .replace(/【[^】\r\n]{1,30}】/g, '\n')
     .split(/[，,。；;\n]/)
@@ -577,6 +654,10 @@ export function fallbackImageTitle(prompt: string): string {
     const title = actionTitle(clause, source)
     if (title) return title
   }
+
+  // 道具/武器/载具本体（非人物手持动作句）：优先按本体名命名，避免被材质、锯齿等修饰句带偏
+  const coreEntity = extractCoreEntityName(normalizedSource)
+  if (coreEntity) return coreEntity
 
   // 改图类提示词经常通篇都是“参考图片 / 改成 / 其余不变”，
   // 这种没有主体句时按被修改的对象命名，避免切出「不变」「其他不变」。
@@ -619,6 +700,33 @@ export function titleForImage(base: string, index: number, total: number): strin
   return `${name}${mark}`
 }
 
+/**
+ * 判断旧记录的名字是不是早期兜底产生的「错误局部碎片名」：
+ * 例如提示词通篇讲工兵铲，名字却是「短锯齿」或「内容调整」「构图调整」这类泛泛改图标签。
+ */
+export function shouldRepairLegacyTitle(name: string, prompt: string): boolean {
+  const rawName = String(name || '').trim()
+  const source = String(prompt || '').trim()
+  if (!rawName || !source) return false
+  const cleanName = rawName.replace(/[①-⑩]|\(\d+\)$/g, '')
+  const core = extractCoreEntityName(source)
+  if (!core) return false
+  if (cleanName === core || core.includes(cleanName) || cleanName.includes(core)) return false
+  // 名字是泛泛调整标签，或者核心本体是道具/装备但当前名字跟它完全无关
+  if (/^(?:内容|构图|场景|光影|背景|姿态|服装|发型|面部)调整$/.test(cleanName)) return true
+  if (core.includes('铲') || core.includes('刀') || core.includes('剑') || core.includes('车') || core.includes('枪')) {
+    return !promptCoreContainsToken(source, cleanName)
+  }
+  return false
+}
+
+function promptCoreContainsToken(source: string, token: string): boolean {
+  if (!token || token.length < 2) return false
+  // 名字里的每个字都不在主体附近出现，视为旧兜底错配
+  const idx = source.indexOf(token)
+  return idx >= 0 && !/(锯齿|划痕|螺纹|材质|边缘|背景|构图|色调|光影)/.test(source.slice(Math.max(0, idx - 2), idx + token.length + 2))
+}
+
 function candidatesFrom(raw: string): string[] {
   return String(raw || '')
     .split(/\r?\n/)
@@ -648,12 +756,14 @@ export async function generateImageTitle(
   ): Promise<{ title: string; raw: string }> => {
     const remaining = deadline - Date.now()
     if (remaining < 2_500) return { title: '', raw: '' }
+    const rawEffort = String(options.reasoningEffort || '').trim().toLowerCase()
+    const effectiveEffort = rawEffort && rawEffort !== 'none' ? 'low' : ''
     const result = await callChatCompletion(
       {
         baseUrl: options.baseUrl,
         model: options.model,
         timeoutMs: Math.min(TITLE_TIMEOUT_MS, remaining),
-        reasoningEffort: options.reasoningEffort,
+        reasoningEffort: effectiveEffort || undefined,
       },
       {
         messages: [
@@ -663,8 +773,8 @@ export async function generateImageTitle(
             content: `提示词：${focusPrompt}\n\n${extra || '请只输出 2 到 8 个汉字的短名，不要标点和解释。'}`,
           },
         ],
-        maxTokens: options.reasoningEffort && options.reasoningEffort !== 'none' ? 512 : 24,
-        temperature: 0.5,
+        maxTokens: effectiveEffort ? TITLE_REASONING_BUDGET : 48,
+        temperature: 0.3,
       },
     )
     const candidates = candidatesFrom(result.content)

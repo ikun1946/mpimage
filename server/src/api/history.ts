@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildFileUrl } from '../utils/url.js'
 import type { QuotaStore } from '../app/control/quota-store.js'
 import type { UsageStore } from '../services/usage-store.js'
+import { fallbackImageTitle, shouldRepairLegacyTitle, titleForImage } from '../app/products/images/image-title.js'
 import type { GalleryStore } from '../app/products/gallery/gallery-store.js'
 import { requireAuth } from './auth.js'
 
@@ -37,7 +38,10 @@ export function registerHistoryRoutes(
           id: entry.id,
           source: entry.source,
           category: entry.category,
-          name: entry.name,
+          name:
+            entry.source === 'free' && shouldRepairLegacyTitle(entry.name, entry.prompt || '')
+              ? fallbackImageTitle(entry.prompt || '')
+              : entry.name,
           prompt: entry.prompt,
           ratio: entry.ratio,
           width: entry.width,

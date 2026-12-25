@@ -14,6 +14,7 @@ import {
   IMAGE_TITLE_MAX_CHARS,
   isUsableImageTitle,
   sanitizeImageTitle,
+  shouldRepairLegacyTitle,
 } from '../server/dist/app/products/images/image-title.js'
 import {
   SettingsStore,
@@ -70,6 +71,12 @@ for (const [prompt, expected] of summaryCases) {
   assert.equal(shortPromptTitle(prompt), expected, `客户端旧记录兜底不符合预期：${expected}`)
   assert.ok([...expected].length <= 8)
 }
+
+const shovelPrompt = '3D国漫写实CG道具资产设定图，末世求生越野车随车配备的单把展开锁定态战术折叠工兵铲（总长约60厘米，短柄硬派实用比例）。宽大扁平且轮廓利落的经典铲头（宽约15厘米，微带立体折棱弧度与钝平尖端），哑光深枪灰锰钢材质，铲缘一侧带细密实用的短锯齿，边缘与铲面仅有克制的细微金属拉丝磨损与浅划痕，无血迹、无严重锈蚀、无发光特效。'
+assert.equal(fallbackImageTitle(shovelPrompt), '折叠工兵铲', '工兵铲提示词绝不能再被切出短锯齿')
+assert.equal(shortPromptTitle(shovelPrompt), '折叠工兵铲', '前端短名兜底同样应识别工兵铲主体')
+assert.equal(shouldRepairLegacyTitle('短锯齿', shovelPrompt), true, '旧记录的短锯齿错名应被识别并自动修复')
+assert.equal(shouldRepairLegacyTitle('折叠工兵铲', shovelPrompt), false)
 
 for (const bad of [
   '不变', '其他不变', '五官保持不变', '图一面部五官', '按以下提示词修改',

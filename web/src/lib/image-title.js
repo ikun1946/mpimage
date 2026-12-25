@@ -47,8 +47,62 @@ const GENERIC_DESIGN_SUBJECTS = new Set([
 const OBJECTS = ['泰拉石战镰', '广袖襦裙', '齐胸襦裙', '厨娘装', '油纸伞', '战镰', '襦裙', '长袍', '铠甲', '盔甲', '斩马刀', '大砍刀', '砍刀', '长剑', '长弓', '古琴', '折扇', '团扇', '茶席', '灯笼', '礼服', '旗袍', '汉服']
 const SETTINGS = [['江南园林', /江南[^，。\n]{0,8}园林/], ['园林', /园林|庭院/], ['江南', /江南/], ['竹林', /竹林/], ['雪地', /雪地|雪原/], ['雨巷', /雨巷/], ['山林', /山林|山间/], ['湖畔', /湖畔|湖边/], ['宫殿', /宫殿|皇宫/], ['校园', /校园|教室/], ['街巷', /街巷|街道/], ['书房', /书房/], ['茶室', /茶室/], ['小屋', /小屋|木屋/], ['窗台', /窗台/]]
 const TIMES = [['月夜', /月夜|月下|月光/], ['雪夜', /雪夜/], ['雨夜', /雨夜/], ['清晨', /清晨|早晨/], ['黄昏', /黄昏|夕阳|落日/], ['夜景', /夜景|夜晚|夜色/]]
-const STYLE_ONLY = new Set(['高质量', '高细节', '电影', '电影级', '3d', 'cg', '少年', '少女', '女子', '男子', '青年', '现代', '古风', '仙侠', '修仙', '角色', '人物', '场景', '画面', '服装', '服饰', '特写', '面部特写', '美女', '五官', '眼睛', '鼻子', '嘴巴', '耳朵', '脸型', '头发'])
+const STYLE_ONLY = new Set(['高质量', '高细节', '电影', '电影级', '3d', 'cg', '少年', '少女', '女子', '男子', '青年', '现代', '古风', '仙侠', '修仙', '角色', '人物', '场景', '画面', '服装', '服饰', '特写', '面部特写', '美女', '五官', '眼睛', '鼻子', '嘴巴', '耳朵', '脸型', '头发', '角色服装', '服装设计', '角色设计', '角色设定', '设计稿', '设定稿', '设定图'])
 const TECHNICAL_TITLE = /(?:无缝背景|纯色背景|白色无缝|无缝纯色|纯色无缝|高细节|高质量|电影质感|电影感|分辨率|像素|(?:角色|服装)?设计[一二三四五六七八九十\d]|3D|CG|\d+(?:K|[:：]\d+))/i
+
+const ENTITY_NOUN_ENDINGS = [
+  '工兵铲', '折叠铲', '铁铲', '铁锹', '铲子', '折叠椅', '折叠桌', '行军床', '手电筒', '登山包',
+  '汽油桶', '油桶', '对讲机', '望远镜', '越野车', '摩托车', '吉普车', '轿车', '卡车', '自行车',
+  '冲锋枪', '步枪', '手枪', '狙击枪', '霰弹枪', '机关枪', '加特林', '左轮手枪', '左轮', '手榴弹',
+  '匕首', '军刀', '砍刀', '战术刀', '太刀', '武士刀', '唐刀', '横刀', '长刀', '短刀', '大刀', '菜刀',
+  '长剑', '短剑', '宝剑', '古剑', '巨剑', '长枪', '长矛', '战斧', '短斧', '斧头', '开山刀', '蝴蝶刀',
+  '弓弩', '盾牌', '防弹衣', '头盔', '防毒面具', '护目镜', '无人机', '摄像机', '三脚架', '发电机',
+  '油锯', '电钻', '铁锤', '扳手', '螺丝刀', '锄头', '镰刀', '锯子', '打火机', '指南针', '急救包',
+  '医疗箱', '水壶', '保温杯', '背包', '手提箱', '密码箱', '行李箱', '木箱', '水桶', '电池',
+  '收音机', '手表', '怀表', '笔记本', '长鞭', '拳套', '双截棍', '灯笼', '茶壶', '茶杯', '酒瓶',
+  '手机', '电脑', '耳机', '音箱', '相机', '机器人', '机甲', '面具', '手办', '玩偶',
+  '鹿', '鹤', '猫', '犬', '狗', '狼', '虎', '狮', '熊', '狐', '龙', '蛇', '鹰', '鸟', '马', '鱼',
+]
+
+function extractCoreEntity(text) {
+  const noBlocks = String(text || '')
+    .replace(/【[^】\r\n]*】/g, ' ')
+    .replace(/（[^）\r\n]{0,80}）/g, ' ')
+    .replace(/\([^)\r\n]{0,80}\)/g, ' ')
+  const firstLine = (noBlocks.split(/\r?\n/).find(line => line.trim()) || '').trim()
+  if (!firstLine) return ''
+  const segments = firstLine.split(/[，,。；;：:]/).map(s => s.trim()).filter(Boolean)
+  const candidates = segments.filter(seg =>
+    !/^(?:3D|CG|国漫|写实|电影级|超清|高清|道具|武器|装备|载具|物品|角色|人物|场景|单体)?.*(?:资产设定图|设定图|设计图|提示词|参考图)$/i.test(seg) &&
+    !/^(?:画面|整体|背景|材质|风格|画质|光影|光线|构图|视角|比例|分辨率)/.test(seg),
+  )
+  for (const seg of candidates) {
+    const cleanSeg = seg
+      .replace(/^(?:请|帮我|给我|绘制|生成|画|设计|制作|创作|呈现|展示)(?:一张|一幅|一套|一个|一把|一只)?/, '')
+      .replace(/^(?:画面主体是|画面主体为|主体是|主体为|核心主体是|一把|一柄|单把|一只|一件|一辆|一台|一架|一枚|一个)+/, '')
+    const afterDe = cleanSeg.split('的').pop() || cleanSeg
+    for (const ending of ENTITY_NOUN_ENDINGS) {
+      const idx = afterDe.lastIndexOf(ending)
+      if (idx < 0) continue
+      let head = afterDe.slice(0, idx + ending.length)
+        .replace(/^(?:3D国漫写实CG|3DCG|国漫写实CG|3D|CG)?(?:道具|武器|装备|载具|物品|资产)?(?:资产)?(?:设定图|设计图|设定)?/, '')
+        .replace(/^(?:哑光|磨砂|拉丝|做旧|生锈|锈蚀|反光|透明|半透明|发光|金属|塑料|木质|铁|钢|铜|铝|钛合金|碳纤维)+/, '')
+        .replace(/^(?:展开锁定态|锁定态|展开|折叠态|折叠式|折叠|收缩态|可折叠)+/, '折叠')
+        .replace(/^(?:深|浅|暗|亮|纯|哑光)?(?:黑|白|灰|红|蓝|绿|黄|金|银|棕|褐|紫|青|粉)(?:色)?(?:的)?/, '')
+      for (let guard = 0; guard < 3; guard += 1) {
+        const prev = head
+        head = head.replace(/^(?:战术|军用|折叠|哑光|黑色|白色|银色|金色|硬派|越野|折叠式|折叠)+/, m => m.includes('折叠') ? '折叠' : '')
+        if (head === prev) break
+      }
+      const compact = head.replace(/[^\p{Script=Han}A-Za-z0-9]/gu, '')
+      if ([...compact].length >= 2 && [...compact].length <= 6) return compact
+      const shortHead = [...compact].slice(-5).join('')
+      if (shortHead.length >= 2) return shortHead
+      return ending
+    }
+  }
+  return ''
+}
 
 export function shortPromptTitle(text) {
   const source = String(text || '').trim()
@@ -91,6 +145,9 @@ export function shortPromptTitle(text) {
     const title = actionTitle(clause, source)
     if (title) return title
   }
+
+  const entity = extractCoreEntity(source)
+  if (entity) return entity
 
   if (INSTRUCTION_CLAUSE.test(cleanSource)) {
     const targeted = instructionTitle(cleanSource, false)

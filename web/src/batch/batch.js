@@ -5405,7 +5405,7 @@ import { enhanceMenuSelect, refreshMenuSelect } from '../lib/menu-select.js'
     function freeCollageTitle(entry) {
       const name = String(entry?.name || '').trim()
       const looksAuto = /^自由创作[-_\s]?\d/.test(name)
-      const chosen = name && !looksAuto ? name : freeCollageShortTitle(entry?.prompt || '')
+      const chosen = name && !looksAuto ? name : shortPromptTitle(stripStylePrefix(entry?.prompt || ''))
       const marker = chosen.match(/(?:[①-⑩]|\(\d+\))$/)?.[0] || ''
       const base = marker ? chosen.slice(0, -marker.length) : chosen
       const maxChars = /\p{Script=Han}/u.test(base) ? 8 : 16
